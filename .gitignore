@@ -33,6 +33,12 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# local secret files - never commit
+openai-api-key.md
+*-api-key
+*.apikey
+*.secret
+
 # vercel
 .vercel
 
