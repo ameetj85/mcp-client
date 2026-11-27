@@ -24,90 +24,48 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import type {
+  AppConfig,
   ChatApiMessage,
   ChatMessage,
   LlmConfig,
   McpServerConfig,
 } from "@/lib/types";
 
+type LlmDraft = Omit<LlmConfig, "id" | "isDefault">;
+
+/** Pre-server-config versions stored settings here; read once to migrate them. */
 const MODELS_STORAGE_KEY = "mcp-client.models";
 const SERVERS_STORAGE_KEY = "mcp-client.servers";
 
-const initialModels: LlmConfig[] = [
-  {
-    id: "model-openai",
-    label: "OpenAI Production",
-    provider: "openai",
-    model: "gpt-4.1",
-    apiKeyEnvVar: "OPENAI_API_KEY",
-    baseUrl: "https://api.openai.com/v1",
-    isDefault: true,
-  },
-  {
-    id: "model-openrouter",
-    label: "OpenAI Compatible",
-    provider: "openai-compatible",
-    model: "openai/gpt-4.1-mini",
-    apiKeyEnvVar: "OPENROUTER_API_KEY",
-    baseUrl: "https://openrouter.ai/api/v1",
-    isDefault: false,
-  },
-];
+function readLegacyConfig(): Partial<AppConfig> | null {
+  try {
+    const models = JSON.parse(localStorage.getItem(MODELS_STORAGE_KEY) ?? "null");
+    const servers = JSON.parse(localStorage.getItem(SERVERS_STORAGE_KEY) ?? "null");
+    const patch: Partial<AppConfig> = {};
+    if (Array.isArray(models) && models.length > 0) patch.models = models;
+    if (Array.isArray(servers) && servers.length > 0) patch.servers = servers;
+    return patch.models || patch.servers ? patch : null;
+  } catch {
+    return null;
+  }
+}
 
-const PROVIDER_MODELS: Record<LlmConfig["provider"], string[]> = {
-  openai: [
-    "gpt-4.1",
-    "gpt-4.1-mini",
-    "gpt-4.1-nano",
-    "gpt-4o",
-    "gpt-4o-mini",
-    "o1",
-    "o1-mini",
-    "o3",
-    "o3-mini",
-    "o4-mini",
-  ],
-  "azure-openai": [
-    "gpt-4.1",
-    "gpt-4.1-mini",
-    "gpt-4.1-nano",
-    "gpt-4o",
-    "gpt-4o-mini",
-    "o1",
-    "o1-mini",
-    "o3",
-    "o3-mini",
-    "o4-mini",
-  ],
-  "openai-compatible": [
-    "openai/gpt-4.1",
-    "openai/gpt-4.1-mini",
-    "openai/gpt-4o",
-    "openai/gpt-4o-mini",
-    "anthropic/claude-opus-4-5",
-    "anthropic/claude-sonnet-4-5",
-    "anthropic/claude-3-5-haiku",
-    "google/gemini-2.5-pro",
-    "google/gemini-2.5-flash",
-    "meta-llama/llama-4-maverick",
-    "meta-llama/llama-4-scout",
-  ],
-};
-
-const initialServers: McpServerConfig[] = [
-  {
-    id: "server-filesystem",
-    name: "Filesystem Tools",
-    transport: "stdio",
-    command: "npx",
-    args: "@modelcontextprotocol/server-filesystem ./",
-    endpoint: "",
-    authHeaderEnvVar: "",
-    envJson: '{"NODE_ENV":"production"}',
-    timeoutMs: "30000",
-    enabled: true,
-  },
-];
+async function putConfig(patch: Partial<AppConfig>): Promise<{ config: AppConfig } | { error: string }> {
+  try {
+    const response = await fetch("/api/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const json = (await response.json()) as AppConfig & { error?: string };
+    if (!response.ok) {
+      return { error: json.error ?? "Could not save configuration." };
+    }
+    return { config: json };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not save configuration." };
+  }
+}
 
 const nowLabel = () =>
   new Intl.DateTimeFormat("en", {
@@ -129,20 +87,12 @@ export default function Home() {
     },
   ]);
   const [input, setInput] = useState("");
-  const [models, setModels] = useState<LlmConfig[]>(initialModels);
-  const [servers, setServers] = useState<McpServerConfig[]>(initialServers);
+  const [models, setModels] = useState<LlmConfig[]>([]);
+  const [servers, setServers] = useState<McpServerConfig[]>([]);
+  const [configError, setConfigError] = useState("");
+  const [serverFormError, setServerFormError] = useState("");
 
-  const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [editingServerId, setEditingServerId] = useState<string | null>(null);
-  const [llmUseCustomModel, setLlmUseCustomModel] = useState(false);
-
-  const [llmDraft, setLlmDraft] = useState<Omit<LlmConfig, "id" | "isDefault">>({
-    label: "",
-    provider: "openai",
-    model: "",
-    apiKeyEnvVar: "",
-    baseUrl: "",
-  });
   const [serverDraft, setServerDraft] = useState<Omit<McpServerConfig, "id" | "enabled">>({
     name: "",
     transport: "stdio",
@@ -170,46 +120,62 @@ export default function Home() {
     () => models.find((model) => model.isDefault) ?? models[0],
     [models]
   );
-  const enabledServers = useMemo(() => servers.filter((server) => server.enabled), [servers]);
+  /** PUTs a config patch; on success adopts the normalized config the server returns. */
+  const saveConfig = async (patch: Partial<AppConfig>): Promise<string | null> => {
+    const result = await putConfig(patch);
+    if ("error" in result) {
+      return result.error;
+    }
+    setModels(result.config.models);
+    setServers(result.config.servers);
+    setConfigError("");
+    return null;
+  };
 
   useEffect(() => {
-    try {
-      const modelsRaw = localStorage.getItem(MODELS_STORAGE_KEY);
-      const serversRaw = localStorage.getItem(SERVERS_STORAGE_KEY);
+    let cancelled = false;
 
-      if (modelsRaw) {
-        const parsed = JSON.parse(modelsRaw) as LlmConfig[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setModels(parsed);
+    (async () => {
+      try {
+        const response = await fetch("/api/config");
+        const json = (await response.json()) as AppConfig & { isNew?: boolean; error?: string };
+        if (!response.ok) {
+          throw new Error(json.error ?? "Could not load configuration.");
         }
-      }
+        if (cancelled) return;
 
-      if (serversRaw) {
-        const parsed = JSON.parse(serversRaw) as McpServerConfig[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setServers(parsed);
+        // One-time migration: configs used to live in this browser's localStorage.
+        if (json.isNew) {
+          const legacy = readLegacyConfig();
+          if (legacy) {
+            const migrated = await putConfig(legacy);
+            if (cancelled) return;
+            if ("config" in migrated) {
+              localStorage.removeItem(MODELS_STORAGE_KEY);
+              localStorage.removeItem(SERVERS_STORAGE_KEY);
+              setModels(migrated.config.models);
+              setServers(migrated.config.servers);
+              return;
+            }
+            setConfigError(`Could not import settings saved in this browser: ${migrated.error}`);
+          }
         }
+
+        setModels(json.models);
+        setServers(json.servers);
+      } catch (error) {
+        if (!cancelled) {
+          setConfigError(error instanceof Error ? error.message : "Could not load configuration.");
+        }
+      } finally {
+        if (!cancelled) setIsHydrated(true);
       }
-    } finally {
-      setIsHydrated(true);
-    }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-
-    localStorage.setItem(MODELS_STORAGE_KEY, JSON.stringify(models));
-  }, [isHydrated, models]);
-
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-
-    localStorage.setItem(SERVERS_STORAGE_KEY, JSON.stringify(servers));
-  }, [isHydrated, servers]);
 
   useEffect(() => {
     const viewport = scrollRootRef.current?.querySelector<HTMLElement>(
@@ -266,8 +232,7 @@ export default function Home() {
         },
         body: JSON.stringify({
           messages: apiMessages,
-          model: defaultModel,
-          servers: enabledServers,
+          modelId: defaultModel.id,
         }),
       });
 
@@ -305,65 +270,32 @@ export default function Home() {
     }
   };
 
-  const resetLlmDraft = () => {
-    setLlmDraft({ label: "", provider: "openai", model: "", apiKeyEnvVar: "", baseUrl: "" });
-    setLlmUseCustomModel(false);
-    setEditingModelId(null);
+  const saveLlm = async (draft: LlmDraft, id: string | null): Promise<string | null> => {
+    const next: LlmConfig[] = id
+      ? models.map((m) => (m.id === id ? { ...m, ...draft } : m))
+      : [...models, { id: crypto.randomUUID(), ...draft, isDefault: models.length === 0 }];
+    return saveConfig({ models: next });
   };
 
-  const addLlm = () => {
-    if (!llmDraft.label.trim() || !llmDraft.model.trim()) {
-      return;
-    }
-
-    setModels((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        ...llmDraft,
-        isDefault: prev.length === 0,
-      },
-    ]);
-
-    resetLlmDraft();
+  const deleteLlm = async (id: string) => {
+    const next = models.filter((m) => m.id !== id);
+    const error = await saveConfig({ models: next });
+    if (error) setConfigError(error);
   };
 
-  const startEditLlm = (model: LlmConfig) => {
-    setEditingModelId(model.id);
-    setLlmUseCustomModel(!PROVIDER_MODELS[model.provider].includes(model.model));
-    setLlmDraft({
-      label: model.label,
-      provider: model.provider,
-      model: model.model,
-      apiKeyEnvVar: model.apiKeyEnvVar,
-      baseUrl: model.baseUrl,
+  const setDefaultModel = async (id: string) => {
+    const error = await saveConfig({
+      models: models.map((model) => ({ ...model, isDefault: model.id === id })),
     });
+    if (error) setConfigError(error);
   };
 
-  const updateLlm = () => {
-    if (!editingModelId || !llmDraft.label.trim() || !llmDraft.model.trim()) {
-      return;
-    }
-    setModels((prev) => prev.map((m) => (m.id === editingModelId ? { ...m, ...llmDraft } : m)));
-    resetLlmDraft();
-  };
-
-  const deleteLlm = (id: string) => {
-    setModels((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      const wasDefault = prev.find((m) => m.id === id)?.isDefault ?? false;
-      if (wasDefault && next.length > 0) {
-        return next.map((m, i) => ({ ...m, isDefault: i === 0 }));
-      }
-      return next;
-    });
-    if (editingModelId === id) {
-      resetLlmDraft();
-    }
-  };
-
-  const setDefaultModel = (id: string) => {
-    setModels((prev) => prev.map((model) => ({ ...model, isDefault: model.id === id })));
+  /** Saves the server list; on failure the error is shown and the form stays open. */
+  const commitServers = async (next: McpServerConfig[]): Promise<boolean> => {
+    const error = await saveConfig({ servers: next });
+    setServerFormError(error ?? "");
+    if (error) setConfigError(error);
+    return !error;
   };
 
   const parseMcpJson = () => {
@@ -450,7 +382,7 @@ export default function Home() {
     setShowMcpJsonImport(false);
   };
 
-  const addServer = () => {
+  const addServer = async () => {
     if (!serverDraft.name.trim()) {
       return;
     }
@@ -463,14 +395,17 @@ export default function Home() {
       return;
     }
 
-    setServers((prev) => [
-      ...prev,
+    const saved = await commitServers([
+      ...servers,
       {
         id: crypto.randomUUID(),
         ...serverDraft,
         enabled: true,
       },
     ]);
+    if (!saved) {
+      return;
+    }
 
     setIsServerFormDialogOpen(false);
     resetServerDraft();
@@ -508,10 +443,11 @@ export default function Home() {
     setMcpJsonImport("");
     setMcpJsonImportError("");
     setShowMcpJsonImport(false);
+    setServerFormError("");
     setIsServerFormDialogOpen(true);
   };
 
-  const updateServer = () => {
+  const updateServer = async () => {
     if (!editingServerId || !serverDraft.name.trim()) {
       return;
     }
@@ -524,8 +460,8 @@ export default function Home() {
       return;
     }
 
-    setServers((prev) =>
-      prev.map((server) =>
+    const saved = await commitServers(
+      servers.map((server) =>
         server.id === editingServerId
           ? {
               ...server,
@@ -534,6 +470,9 @@ export default function Home() {
           : server
       )
     );
+    if (!saved) {
+      return;
+    }
 
     setIsServerFormDialogOpen(false);
     resetServerDraft();
@@ -544,6 +483,7 @@ export default function Home() {
 
   const openCreateServerDialog = () => {
     resetServerDraft();
+    setServerFormError("");
     setMcpJsonImport("");
     setMcpJsonImportError("");
     setShowMcpJsonImport(false);
@@ -552,6 +492,7 @@ export default function Home() {
 
   const closeServerFormDialog = () => {
     setIsServerFormDialogOpen(false);
+    setServerFormError("");
     resetServerDraft();
     setMcpJsonImport("");
     setMcpJsonImportError("");
@@ -563,12 +504,12 @@ export default function Home() {
     setIsDeleteServerDialogOpen(true);
   };
 
-  const confirmDeleteServer = () => {
+  const confirmDeleteServer = async () => {
     if (!pendingDeleteServerId) {
       return;
     }
 
-    setServers((prev) => prev.filter((server) => server.id !== pendingDeleteServerId));
+    await commitServers(servers.filter((server) => server.id !== pendingDeleteServerId));
     if (editingServerId === pendingDeleteServerId) {
       resetServerDraft();
     }
@@ -598,8 +539,8 @@ export default function Home() {
   };
 
   const toggleServer = (id: string) => {
-    setServers((prev) =>
-      prev.map((server) =>
+    void commitServers(
+      servers.map((server) =>
         server.id === id ? { ...server, enabled: !server.enabled } : server
       )
     );
@@ -652,6 +593,23 @@ export default function Home() {
             </div>
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col gap-2 pt-0">
+            {configError && (
+              <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+                <span>{configError}</span>
+                <button className="shrink-0 text-xs underline" onClick={() => setConfigError("")}>
+                  Dismiss
+                </button>
+              </div>
+            )}
+            {isHydrated && models.length === 0 && !configError && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                No models configured.{" "}
+                <button className="underline" onClick={() => setIsLlmDialogOpen(true)}>
+                  Add one
+                </button>{" "}
+                to start chatting.
+              </div>
+            )}
             <ScrollArea ref={scrollRootRef} className="min-h-0 flex-1 rounded-xl border border-slate-200 bg-white/70 p-4">
               <div className="flex min-h-full flex-col justify-end gap-3 pr-2">
                 {messages.map((message) => {
@@ -687,18 +645,9 @@ export default function Home() {
                   open={isLlmDialogOpen}
                   onOpenChange={setIsLlmDialogOpen}
                   models={models}
-                  editingModelId={editingModelId}
-                  llmDraft={llmDraft}
-                  llmUseCustomModel={llmUseCustomModel}
-                  providerModels={PROVIDER_MODELS}
-                  setDefaultModel={setDefaultModel}
-                  startEditLlm={startEditLlm}
-                  deleteLlm={deleteLlm}
-                  setLlmDraft={setLlmDraft}
-                  setLlmUseCustomModel={setLlmUseCustomModel}
-                  resetLlmDraft={resetLlmDraft}
-                  updateLlm={updateLlm}
-                  addLlm={addLlm}
+                  onSave={saveLlm}
+                  onDelete={deleteLlm}
+                  onSetDefault={setDefaultModel}
                 />
 
                 <McpServerConfigDialog
@@ -724,6 +673,7 @@ export default function Home() {
                   closeServerFormDialog={closeServerFormDialog}
                   updateServer={updateServer}
                   addServer={addServer}
+                  serverFormError={serverFormError}
                   isDeleteServerDialogOpen={isDeleteServerDialogOpen}
                   handleDeleteServerDialogOpenChange={handleDeleteServerDialogOpenChange}
                   cancelDeleteServer={cancelDeleteServer}

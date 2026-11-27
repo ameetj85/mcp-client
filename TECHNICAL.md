@@ -2,7 +2,7 @@
 
 ## Overview
 
-**Claudette** is a browser-based chat application built with Next.js 16. It lets users talk to any OpenAI-compatible LLM while optionally connecting to one or more Model Context Protocol (MCP) servers. The LLM can invoke MCP tools automatically during a conversation (agentic tool-use loop), so the model can read files, call APIs, query databases, or perform any other action that an MCP server exposes.
+**Claudette** is a browser-based chat application built with Next.js 16. It talks to Anthropic Claude models through the official Anthropic SDK, and to any OpenAI-compatible LLM (OpenAI, Azure OpenAI, OpenRouter, Gemini, Groq, Ollama, LM Studio, vLLM, …) over the Chat Completions protocol. It can connect to one or more Model Context Protocol (MCP) servers, and the model can call their tools automatically during a conversation (agentic tool-use loop).
 
 ---
 
@@ -13,9 +13,9 @@
 | Framework | Next.js 16 (App Router, React 19) |
 | Language | TypeScript 5 |
 | Styling | Tailwind CSS 4 + shadcn/ui components |
+| LLM SDKs | `@anthropic-ai/sdk` (Claude); plain `fetch` for OpenAI-compatible APIs |
 | MCP SDK | `@modelcontextprotocol/sdk` v1.29 |
-| Fonts | Space Grotesk (sans), IBM Plex Mono (mono) |
-| React compiler | Babel React Compiler plugin (experimental) |
+| React compiler | Babel React Compiler plugin |
 
 ---
 
@@ -24,188 +24,161 @@
 ```
 src/
 ├── app/
-│   ├── layout.tsx          # Root layout — metadata, fonts, global CSS
-│   ├── page.tsx            # Main chat page (entire client-side UI)
-│   ├── globals.css         # Tailwind base styles
+│   ├── page.tsx                     # Chat page (client component)
 │   └── api/
-│       └── chat/
-│           └── route.ts    # POST /api/chat — server-side chat handler
+│       ├── chat/route.ts            # POST /api/chat — tool-use loop
+│       ├── config/route.ts          # GET/PUT /api/config — saved models + MCP servers
+│       ├── config/env-status/route.ts  # GET — is each env var set? (never returns values)
+│       └── llm/probe/route.ts       # POST — test connection + list models
 ├── components/
-│   ├── llm-config-dialog.tsx        # LLM management dialog (pure presentational)
-│   ├── mcp-server-config-dialog.tsx # MCP server management dialogs (pure presentational)
-│   └── ui/                          # shadcn/ui primitives (Badge, Button, Card, …)
+│   ├── llm-config-dialog.tsx        # LLM setup (owns its own form state)
+│   ├── mcp-server-config-dialog.tsx # MCP server setup
+│   └── ui/                          # shadcn/ui primitives
 └── lib/
-    ├── types.ts            # Shared TypeScript types
-    └── utils.ts            # Tailwind class merge helper (cn)
+    ├── types.ts                     # Shared types (LlmConfig, McpServerConfig, AppConfig, …)
+    ├── llm/providers.ts             # Provider registry (shared client/server, no secrets)
+    ├── client/use-env-status.ts     # Hook: env var presence for the setup UI
+    └── server/                      # Server-only modules (`import "server-only"`)
+        ├── config-store.ts          # Read/validate/write mcp-client.config.json
+        ├── request-guard.ts         # Cross-origin guard, body size cap, redacting logger
+        ├── mcp.ts                   # MCP client lifecycle + tool result helpers
+        └── llm/
+            ├── types.ts             # LlmAdapter / LlmSession interfaces
+            ├── index.ts             # createAdapter(config) — picks adapter by protocol
+            ├── anthropic.ts         # Anthropic Messages API adapter (official SDK)
+            └── openai.ts            # Chat Completions adapter (OpenAI, Azure, compatible)
 ```
 
 ---
 
-## Data Types (`src/lib/types.ts`)
+## Configuration
+
+### Storage
+
+Model and MCP server configuration lives **server-side** in `mcp-client.config.json` in the project root (gitignored). Set `MCP_CLIENT_CONFIG_PATH` to use a different file. The file holds env var **names** only, never API key values.
+
+- `GET /api/config` returns `{ models, servers, isNew }`. `isNew: true` means the file doesn't exist yet and the built-in defaults were returned.
+- `PUT /api/config` takes `{ models?, servers? }`. Each list given replaces the stored list after validation (`normalizeConfig`). Writes are serialized and atomic (temp file + rename).
+- On first load with no config file, the UI migrates any settings found in the old `localStorage` keys (`mcp-client.models`, `mcp-client.servers`) and then deletes them.
+
+### Validation (`config-store.ts`)
+
+- Env var names (`apiKeyEnvVar`, `authHeaderEnvVar`) must match `SECRET_ENV_VAR_PATTERN`: upper case, ending in `_API_KEY`, `_KEY`, `_TOKEN`, `_SECRET`, `_AUTH`, `_AUTH_HEADER` or `_HEADER`. This stops config from pointing at unrelated server env vars (for example `PATH`) and sending them upstream.
+- Base URLs and endpoints must be `http`/`https`.
+- `envJson` must be a JSON object. Exactly one model is the default.
+- Unknown provider IDs from older configs fall back to `openai-compatible`.
 
 ### `LlmConfig`
-Describes a single LLM endpoint configuration saved by the user.
 
-| Field | Type | Purpose |
-|---|---|---|
-| `id` | `string` | UUID, client-generated |
-| `label` | `string` | Human-friendly display name |
-| `provider` | `"openai" \| "azure-openai" \| "openai-compatible"` | Determines routing logic |
-| `model` | `string` | Model identifier sent to the API |
-| `apiKeyEnvVar` | `string` | Name of the server-side env var holding the API key |
-| `baseUrl` | `string` | Root URL of the chat completions API |
-| `isDefault` | `boolean` | Whether this model is used for new messages |
+| Field | Purpose |
+|---|---|
+| `id`, `label`, `isDefault` | Identity and display |
+| `provider` | A `ProviderId` from the registry (`anthropic`, `openai`, `azure-openai`, `openrouter`, `ollama`, …) |
+| `model` | Model ID (Azure: the deployment name) |
+| `apiKeyEnvVar` | Name of the env var holding the key; empty for keyless local servers |
+| `baseUrl` | Empty = the provider preset's default |
+| `apiVersion` | Azure only (default `2024-10-21`) |
+| `effort` | Anthropic only: `output_config.effort` (`low` … `max`); empty = model default |
+| `temperature` | OpenAI-protocol only; `null` = omitted from the request |
+| `maxTokens` | `null` = adapter default (Anthropic: 64000) |
+| `systemPrompt` | Overrides the built-in system prompt |
 
 ### `McpServerConfig`
-Describes a single MCP server connection.
 
-| Field | Type | Purpose |
-|---|---|---|
-| `id` | `string` | UUID, client-generated |
-| `name` | `string` | Display name; also used to namespace tool wire names |
-| `transport` | `"stdio" \| "sse" \| "http"` | Connection method |
-| `command` | `string` | Executable for stdio transport |
-| `args` | `string` | Space-separated arguments for the command |
-| `endpoint` | `string` | URL for SSE or HTTP transports |
-| `authHeaderEnvVar` | `string` | Env var name whose value is sent as `Authorization` header |
-| `envJson` | `string` | JSON object of extra env vars injected into the stdio child process |
-| `timeoutMs` | `string` | Per-request timeout (currently stored but not yet enforced in the SDK call) |
-| `enabled` | `boolean` | Whether this server is included in requests |
-
-### `ChatMessage`
-UI-layer message with display metadata.
-
-### `ChatApiMessage`
-Wire format sent to `/api/chat` — only `{ role, content }`.
+Unchanged from earlier versions: `name`, `transport` (`stdio` / `sse` / `http`), `command`, `args`, `endpoint`, `authHeaderEnvVar`, `envJson`, `timeoutMs`, `enabled`. `timeoutMs` is now enforced for connecting, listing tools and every tool call.
 
 ---
 
-## Client — `src/app/page.tsx`
+## Provider Registry (`src/lib/llm/providers.ts`)
 
-The entire UI lives in a single `"use client"` component (`Home`).
+Each `ProviderPreset` declares its `protocol` (`anthropic` | `openai` | `azure-openai`), default base URL, default env var name, whether a key is required, suggested models, and capability flags (`supportsEffort`, `supportsTemperature`, `supportsModelList`). The setup UI and the server both read it.
 
-### State Management
-
-All state is local React `useState`. There is no external state library.
-
-| State | Purpose |
-|---|---|
-| `messages` | Array of `ChatMessage` objects displayed in the chat pane |
-| `input` | Current value of the text area |
-| `models` | Array of `LlmConfig` objects; persisted to `localStorage` |
-| `servers` | Array of `McpServerConfig` objects; persisted to `localStorage` |
-| `isSending` | Prevents duplicate submissions |
-| `isHydrated` | Guards against writing stale defaults back to `localStorage` before hydration |
-| Draft/editing state | Controlled form state for the LLM and MCP dialogs |
-
-### localStorage Persistence
-
-Two keys are used:
-- `mcp-client.models` — serialised `LlmConfig[]`
-- `mcp-client.servers` — serialised `McpServerConfig[]`
-
-These are read on mount (inside a `try/finally` so a corrupt value never crashes the page) and written back whenever the arrays change, but only after hydration.
-
-### `sendMessage()` Flow
-
-1. User's text is appended to `messages` as a `user` message.
-2. The full conversation history (mapped to `ChatApiMessage[]`) plus the active `LlmConfig` and all enabled `McpServerConfig` entries are POSTed to `/api/chat`.
-3. On success the returned `content` string is appended as an `assistant` message.
-4. On failure an error string is shown in the chat as an assistant message.
-
-### JSON Import for MCP Servers (`parseMcpJson`)
-
-Accepts three JSON shapes:
-- Full Claude Desktop / Cursor config: `{ mcpServers: { name: { command, args, env } } }`
-- Just the inner map: `{ name: { command, args, env } }`
-- A bare server object: `{ command, args, env }`
-
-The parser maps `command`/`args`/`env` fields to `McpServerConfig` and pre-fills the server form.
-
-### Dialogs
-
-Both config dialogs are extracted to `LlmConfigDialog` and `McpServerConfigDialog`. All business logic (CRUD handlers) lives in `page.tsx`; the dialog components receive props and fire callbacks — they hold no state of their own.
+**Adding an OpenAI-compatible provider is a single registry entry.** No adapter changes are needed.
 
 ---
 
-## Server — `src/app/api/chat/route.ts`
+## LLM Adapter Layer (`src/lib/server/llm/`)
 
-Handles `POST /api/chat`. Runs under the Node.js runtime (`export const runtime = "nodejs"` is required for `StdioClientTransport`).
-
-### Security Controls
-
-- **Request size guard**: Rejects bodies larger than 256 KB (checked via both `Content-Length` header and raw text length).
-- **URL validation**: `validateBaseUrl` ensures `baseUrl` is a syntactically valid `http`/`https` URL before making any outbound request.
-- **Sensitive-field redaction**: The `redact()` function strips values for keys matching `authorization`, `x-api-key`, `api-key`, `apikey` from all structured log output (up to 4 levels deep).
-- **API key isolation**: Keys never appear in the browser. The client sends only the env var _name_; the server resolves the actual value from `process.env`.
-
-### MCP Client Lifecycle (`openMcpClients`)
-
-For each enabled `McpServerConfig`:
-
-1. A fresh `Client` from the MCP SDK is created.
-2. A transport is instantiated based on `transport`:
-   - **stdio**: `StdioClientTransport` — spawns the configured process, merges the server's `envJson` over `process.env`.
-   - **sse**: `SSEClientTransport` — connects to `endpoint`, optionally adding an `Authorization` header resolved from `authHeaderEnvVar`.
-   - **http**: `StreamableHTTPClientTransport` — same auth logic as SSE.
-3. `client.connect(transport)` is awaited.
-4. `client.listTools()` enumerates available tools.
-5. Each tool gets a _wire name_ of the form `{serverName}_{toolName}_{serverIndex}_{toolIndex}` (sanitised to `[a-zA-Z0-9_-]`, max 60 chars) to avoid collisions across servers.
-6. A `closeAll()` function is returned and called in `finally` to cleanly disconnect all sessions.
-
-### Agentic Tool-Call Loop
-
-The handler runs up to `MAX_TOOL_CALL_LOOPS = 6` iterations:
-
-```
-Build conversation array (system prompt + history)
-LOOP:
-  POST to {baseUrl}/chat/completions with tools list
-  If no tool_calls in response → return content to client
-  For each tool_call:
-    Look up binding by wire name
-    Parse arguments JSON
-    Call MCP tool
-    (Robots.txt retry: if result indicates robots block and tool has an ignoreRobots param, retry with that flag set to true)
-    Append tool result to conversation
-  Continue loop
-If max loops reached → return "max loop depth" message
+```ts
+interface LlmAdapter {
+  start(opts: { system, messages, tools, signal }): LlmSession;
+  listModels(signal?): Promise<string[]>;
+  ping(signal?): Promise<string[]>;   // cheapest call proving endpoint + credentials
+}
+interface LlmSession {
+  next(): Promise<{ text, toolCalls, stop: "done" | "tool_use" | "refusal" | "length" }>;
+  addToolResults(results: { id, content, isError? }[]): void;
+}
 ```
 
-### Tool Name Sanitisation
+Each session keeps its **native** message history, so nothing is lost in translation between formats.
 
-`sanitizeToolName(name)` replaces characters outside `[a-zA-Z0-9_-]` with underscores and truncates to 60 characters — required by OpenAI's API.
+### Anthropic adapter
 
-### Robots.txt Auto-Retry
+- Uses `client.beta.messages.stream(...).finalMessage()`. Streaming avoids HTTP timeouts with the 64K default `max_tokens`.
+- `thinking` is omitted (current Claude models default to adaptive thinking). No `temperature` is sent, since current models reject sampling parameters.
+- The full assistant `content` (thinking, fallback and `tool_use` blocks) is appended back to history unchanged.
+- All tool results for a turn go back in a single `user` message as `tool_result` blocks, with `is_error` set from the MCP result.
+- `cache_control: { type: "ephemeral" }` enables prompt caching. Tools and the system prompt stay the same across loop iterations, so later turns are cheaper.
+- For `claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5` and `claude-fable-5-2`/`5-1`, the server-side refusal fallback is enabled (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`).
+- `stop_reason: "refusal"` returns the explanation. With `stop_reason: "max_tokens"`, pending tool calls are not run (their input may be truncated).
+- SDK errors are mapped to readable messages through the typed exception classes.
 
-If a tool result's text contains both `"robots.txt"` and a block indicator (`"blocked"`, `"restriction"`, `"disallow"`), and the tool's input schema has a parameter whose normalised name matches `ignorerobotstxt`, `ignorerobots`, or `bypassrobotstxt`, the tool call is automatically retried with that parameter set to `true`.
+### OpenAI-compatible adapter
 
-### Logging
+- `POST {baseUrl}/chat/completions` with `Authorization: Bearer`. Azure uses `{endpoint}/openai/deployments/{deployment}/chat/completions?api-version=…` and an `api-key` header.
+- `temperature`/`max_tokens` are only sent when configured. Unreachable endpoints produce a "Could not connect to …" message.
+- `listModels` uses `GET {baseUrl}/models`. Azure has no model list, so its `ping` sends a 1-token request instead.
 
-Structured JSON logs are emitted via `console.log` / `console.error`. All log objects go through `redact()` before serialisation, so auth headers and API keys are never logged.
+---
+
+## Chat Flow (`POST /api/chat`)
+
+Body: `{ messages, modelId }`. The browser only picks a saved model; the model config and the enabled MCP servers are loaded from the config file.
+
+```
+Leading assistant messages (e.g. the welcome banner) are dropped
+adapter = createAdapter(model)              // resolves the API key from process.env
+open MCP clients for enabled servers        // tools carry the server's real descriptions
+session = adapter.start(system, history, tools)
+LOOP (max 6):
+  turn = session.next()
+  length  → return text + "hit output token limit" note
+  done / refusal → return text
+  tool_use → call each MCP tool (with timeout; failures become is_error results)
+             (robots.txt retry, see below)
+             session.addToolResults(results)
+```
+
+### Robots.txt auto-retry
+
+If a tool result mentions `robots.txt` together with `blocked`/`restriction`/`disallow`, and the tool's schema has an `ignoreRobotsTxt`-style parameter, the call is retried with that flag set to `true`. This behavior is unchanged from earlier versions. Consider making it opt-in per server.
+
+---
+
+## Security Controls
+
+- **Secrets stay on the server.** Only env var names are stored or sent to the browser. `/api/config/env-status` reports `set` / `missing` / `invalid`, never values.
+- **Server-side config.** `/api/chat` no longer accepts model URLs, env var names or commands from the request body.
+- **Cross-origin guard.** `rejectCrossOrigin` returns 403 for requests whose `Origin` (or `Sec-Fetch-Site`) is not this host. This keeps other websites from driving the API through your browser. It is not authentication: anyone who can reach the server can change config, which can spawn processes. **Bind the server to localhost** (`next dev -H 127.0.0.1`) unless you add auth.
+- **Request size cap.** 256 KB on all JSON bodies.
+- **Log redaction.** Keys named `authorization`, `x-api-key`, `api-key` and `apikey` are redacted from structured logs.
 
 ---
 
 ## Environment Variables
 
-All secrets live in `.env.local` (never committed). The variable _names_ are stored in the browser; the _values_ are only accessed server-side in `route.ts`.
-
 ```env
-# Example .env.local
+# .env.local (gitignored)
+ANTHROPIC_API_KEY=sk-ant-...
 OPENAI_API_KEY=sk-...
 OPENROUTER_API_KEY=sk-or-...
 MCP_SERVER_AUTH=Bearer eyJ...
+# Optional: alternative config file location
+# MCP_CLIENT_CONFIG_PATH=/path/to/mcp-client.config.json
 ```
 
----
-
-## Adding a New LLM Provider
-
-Because every provider is called via the OpenAI Chat Completions API format, adding a new provider only requires:
-
-1. Adding a new entry to the `provider` union in `types.ts`.
-2. Adding a default model list entry in `PROVIDER_MODELS` in `page.tsx`.
-3. The `route.ts` handler already works for any base URL that speaks the OpenAI `/chat/completions` wire format.
+Restart the server after changing `.env.local`.
 
 ---
 
@@ -213,7 +186,7 @@ Because every provider is called via the OpenAI Chat Completions API format, add
 
 ```bash
 npm install          # install dependencies
-npm run dev          # start dev server on http://localhost:3000
+npm run dev          # dev server on http://localhost:3000
 npm run build        # production build
 npm run start        # serve production build
 npm run lint         # ESLint

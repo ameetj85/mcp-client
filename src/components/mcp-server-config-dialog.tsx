@@ -50,6 +50,7 @@ type McpServerConfigDialogProps = {
   closeServerFormDialog: () => void;
   updateServer: () => void;
   addServer: () => void;
+  serverFormError: string;
   isDeleteServerDialogOpen: boolean;
   handleDeleteServerDialogOpenChange: (open: boolean) => void;
   cancelDeleteServer: () => void;
@@ -79,6 +80,7 @@ export function McpServerConfigDialog({
   closeServerFormDialog,
   updateServer,
   addServer,
+  serverFormError,
   isDeleteServerDialogOpen,
   handleDeleteServerDialogOpenChange,
   cancelDeleteServer,
@@ -304,6 +306,8 @@ export function McpServerConfigDialog({
               </div>
             </div>
           </div>
+
+          {serverFormError && <p className="text-sm text-red-600">{serverFormError}</p>}
 
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={closeServerFormDialog}>Cancel</Button>

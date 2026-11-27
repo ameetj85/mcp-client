@@ -45,3 +45,7 @@ openai-api-key.md
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# server-side app config (model + MCP server settings; may contain local commands/env)
+mcp-client.config.json
+mcp-client.config.json.*.tmp
