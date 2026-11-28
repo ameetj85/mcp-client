@@ -37,6 +37,7 @@ src/
 │   ├── brand-mark.tsx               # Header logo (same artwork as app/icon.svg; keep in sync)
 │   ├── composer-model-picker.tsx    # Composer dropdown: all models, grouped by provider, searchable (Base UI Combobox)
 │   ├── chat-sidebar.tsx             # Saved-chat list grouped by date; new/select/delete
+│   ├── copy-button.tsx              # "Copy to Clipboard" icon on replies (Clipboard API + execCommand fallback)
 │   ├── pending-reply.tsx            # Placeholder bubble: status, elapsed time, live MCP tool calls
 │   ├── model-picker.tsx             # LLM dialog's model ID field (Base UI Autocomplete); free text allowed
 │   ├── theme-toggle.tsx             # Light / Dark / System dropdown
