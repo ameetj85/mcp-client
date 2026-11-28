@@ -61,7 +61,7 @@ When you open the app you will see:
   - **Theme** dropdown — Light, Dark or System (follows your OS setting).
   - **Menu (☰)** — **Configure LLMs** and **Define MCP Servers**.
 
-Each message bubble shows the time and the name of the model that produced the response. While a reply is on its way, a placeholder bubble shows live progress:
+Each message bubble shows the time and the name of the model that produced the response. Every reply has a **copy icon** in its bottom-right corner (hint: "Copy to Clipboard"). Click it to copy the whole reply as plain text. The icon turns into a green check mark for a moment to confirm. While a reply is on its way, a placeholder bubble shows live progress:
 
 - **Status line:** "Connecting to MCP servers…", "Thinking…", "Using list_directory…" while a tool runs, or "Reviewing tool results…". The elapsed time is shown next to it.
 - **Tool list:** one row per MCP tool call, with the tool name, its server, a spinner while it runs, then ✓ or ✗ and how long it took.

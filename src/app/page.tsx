@@ -14,6 +14,7 @@ import {
 
 import { BrandMark } from "@/components/brand-mark";
 import { ChatSidebar } from "@/components/chat-sidebar";
+import { CopyButton } from "@/components/copy-button";
 import { ComposerModelPicker, type PickerGroup, type PickerItem } from "@/components/composer-model-picker";
 import { LlmConfigDialog } from "@/components/llm-config-dialog";
 import { McpServerConfigDialog } from "@/components/mcp-server-config-dialog";
@@ -884,6 +885,11 @@ export default function Home() {
                         <span>{formatMessageTime(message.createdAt)}</span>
                       </div>
                       <p className="whitespace-pre-wrap leading-6">{message.content}</p>
+                      {!isUser && (
+                        <div className="-mr-1.5 -mb-1 mt-1 flex justify-end">
+                          <CopyButton text={message.content} />
+                        </div>
+                      )}
                     </div>
                   );
                 })}
