@@ -37,6 +37,7 @@ src/
 │   ├── brand-mark.tsx               # Header logo (same artwork as app/icon.svg; keep in sync)
 │   ├── composer-model-picker.tsx    # Composer dropdown: all models, grouped by provider, searchable (Base UI Combobox)
 │   ├── chat-sidebar.tsx             # Saved-chat list grouped by date; new/select/delete
+│   ├── command-result-card.tsx      # Slash-command output cards (/mcp, /models, /help)
 │   ├── copy-button.tsx              # "Copy to Clipboard" icon on replies (Clipboard API + execCommand fallback)
 │   ├── pending-reply.tsx            # Placeholder bubble: status, elapsed time, live MCP tool calls
 │   ├── model-picker.tsx             # LLM dialog's model ID field (Base UI Autocomplete); free text allowed
@@ -51,6 +52,7 @@ src/
     ├── client/use-env-status.ts     # Hook: env var presence for the setup UI
     ├── client/chat-store.ts         # Saved chats in localStorage (useSyncExternalStore)
     ├── client/ndjson.ts             # Reads the /api/chat NDJSON progress stream
+    ├── client/chat-commands.ts      # Slash-command definitions, parser, suggestions
     └── server/                      # Server-only modules (`import "server-only"`)
         ├── config-store.ts          # Read/validate/write mcp-client.config.json
         ├── request-guard.ts         # Cross-origin guard, body size cap, redacting logger
@@ -165,6 +167,14 @@ Each session keeps its **native** message history, so nothing is lost in transla
 ## Chat Flow (`POST /api/chat`)
 
 Body: `{ messages, modelId, model? }`. `modelId` picks a saved config. The optional `model` (validated against `MODEL_ID_PATTERN`) replaces that config's model ID, so any model on the same connection can be used. The connection (provider, base URL, key env var) and the enabled MCP servers always come from the config file.
+
+### Slash commands (client-only)
+
+`sendMessage` first runs `parseCommand(input)`. Input that is exactly one `/word` is a command. Known commands (`/mcp`, `/servers`, `/models`, `/llms`, `/help`) and unknown ones both produce a `CommandResult`; anything else goes to `/api/chat` as usual.
+
+- **Never sent to the API:** results are kept in page state as `{ chatKey, result }`, where `chatKey` null means the unsaved new chat and is re-keyed when that chat is created. They're never persisted.
+- **Ordering:** results are merged with messages by `createdAt` and rendered by `CommandResultCard` from the live `models`/`servers`/`catalog`.
+- **Secrets:** key presence comes from `/api/config/env-status`. Values are never shown, and Environment JSON shows key names only.
 
 ### Response: NDJSON progress stream
 
