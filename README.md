@@ -5,6 +5,7 @@ This project is a Next.js chat client with:
 - A single main chat page with a sidebar of saved chats (stored in browser localStorage)
 - Light / Dark / System theme
 - Support for **Anthropic Claude** (official SDK) and **any OpenAI-compatible LLM**: OpenAI, Azure OpenAI, OpenRouter, Gemini, Groq, Mistral, DeepSeek, xAI, Together, Ollama, LM Studio, vLLM, …
+- A model dropdown in the composer listing **every model available** on every configured provider (grouped, searchable); the pick applies to all later messages
 - Preset-driven LLM setup: pick a provider and the base URL and env var name are filled in; **Test & load models** checks the connection and lists the models available to your key
 - MCP server configuration for stdio, SSE, and HTTP transports
 - Server-side config file (`mcp-client.config.json`, gitignored); API keys stay in environment variables
@@ -45,7 +46,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. The default model is **Claude Opus 5.5** (`claude-opus-5-5`). Set `ANTHROPIC_API_KEY`, or pick another model under **Configure LLMs**.
+Open http://localhost:3000. The default model is **Claude Opus 5.5** (`claude-opus-5-5`). Set `ANTHROPIC_API_KEY`, or add another provider under **Configure LLMs**. Switch models at any time from the dropdown under the message box.
 
 Models and MCP servers are saved in `mcp-client.config.json` in the project root (override with `MCP_CLIENT_CONFIG_PATH`). Settings saved by earlier versions in browser localStorage are imported into it automatically on first load. Chat history and the theme choice stay in the browser.
 
@@ -60,6 +61,7 @@ npm run build
 
 - Chat UI: [src/app/page.tsx](src/app/page.tsx), sidebar in [src/components/chat-sidebar.tsx](src/components/chat-sidebar.tsx)
 - Saved chats (localStorage): [src/lib/client/chat-store.ts](src/lib/client/chat-store.ts)
+- Composer model picker: [src/components/composer-model-picker.tsx](src/components/composer-model-picker.tsx), fed by [src/app/api/llm/models/route.ts](src/app/api/llm/models/route.ts)
 - Chat API route (tool-use loop): [src/app/api/chat/route.ts](src/app/api/chat/route.ts)
 - Config API: [src/app/api/config/route.ts](src/app/api/config/route.ts), store in [src/lib/server/config-store.ts](src/lib/server/config-store.ts)
 - Provider registry: [src/lib/llm/providers.ts](src/lib/llm/providers.ts)
@@ -70,8 +72,8 @@ See [TECHNICAL.md](TECHNICAL.md) for details.
 
 ## How MCP Tool Calling Works
 
-1. The browser sends the conversation plus the ID of the selected model.
-2. The backend loads that model and the enabled MCP servers from the config file.
+1. The browser sends the conversation, the ID of a saved model config, and the model ID picked in the composer.
+2. The backend loads that config's connection (provider, URL, key) and the enabled MCP servers from the config file, and runs the picked model on that connection.
 3. It connects to each MCP server and discovers tools, using each tool's own description.
 4. The provider adapter (Anthropic or OpenAI-compatible) exposes the tools in that provider's native format.
 5. When the model requests a tool call, the backend executes it through MCP (with the server's timeout) and feeds the result back, up to 6 rounds.

@@ -57,7 +57,7 @@ When you open the app you will see:
   - If you delete the saved model a pick depends on, the app falls back to the default model.
 - A **toolbar** at the top:
   - **Show chat list** and **New chat** buttons (when the chat list is hidden).
-  - The app name, with the current chat's title on the line below it.
+  - The logo and app name, with the current chat's title on the line below it.
   - **Theme** dropdown — Light, Dark or System (follows your OS setting).
   - **Menu (☰)** — **Configure LLMs** and **Define MCP Servers**.
 
@@ -228,7 +228,7 @@ MCP servers are saved alongside your models in `mcp-client.config.json` in the p
 
 When you send a message:
 
-1. The app sends your conversation history and the ID of the selected model to the server, which loads that model and the enabled MCP servers from its config file.
+1. The app sends your conversation history and the model picked in the dropdown to the server. The server looks up that provider's connection and the enabled MCP servers in its config file.
 2. The server connects to every enabled MCP server and collects their tool lists.
 3. The tool list is forwarded to the AI along with your messages.
 4. If the AI decides to use a tool it responds with a tool call instead of text.
