@@ -25,6 +25,7 @@
 src/
 ├── app/
 │   ├── layout.tsx                   # Root layout; inline theme script runs before first paint
+│   ├── icon.svg                     # Favicon (silhouette logo; adapts to light/dark browser UI)
 │   ├── page.tsx                     # Chat page (client component)
 │   └── api/
 │       ├── chat/route.ts            # POST /api/chat — tool-use loop
@@ -33,9 +34,11 @@ src/
 │       ├── llm/probe/route.ts       # POST — test connection + list models
 │       └── llm/models/route.ts      # GET — every model on every configured connection (composer picker)
 ├── components/
+│   ├── brand-mark.tsx               # Header logo (same artwork as app/icon.svg; keep in sync)
+│   ├── composer-model-picker.tsx    # Composer dropdown: all models, grouped by provider, searchable (Base UI Combobox)
 │   ├── chat-sidebar.tsx             # Saved-chat list grouped by date; new/select/delete
 │   ├── pending-reply.tsx            # Placeholder bubble with elapsed time while a request runs
-│   ├── model-picker.tsx             # Model ID combobox (Base UI Autocomplete); free text allowed
+│   ├── model-picker.tsx             # LLM dialog's model ID field (Base UI Autocomplete); free text allowed
 │   ├── theme-toggle.tsx             # Light / Dark / System dropdown
 │   ├── llm-config-dialog.tsx        # LLM setup (owns its own form state)
 │   ├── mcp-server-config-dialog.tsx # MCP server setup
