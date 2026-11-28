@@ -37,16 +37,19 @@ function coerceMessages(messages: unknown): ChatApiMessage[] {
   return firstUser === -1 ? [] : coerced.slice(firstUser);
 }
 
+/** Model IDs seen in the wild: `claude-opus-5-5`, `openai/gpt-4.1`, `llama3.1:8b`, `models/gemini-2.5-pro`. */
+const MODEL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/;
+
 /**
- * POST /api/chat — body: { messages, modelId }.
- * The model and MCP servers come from the server-side config file; the browser
- * only picks which saved model to use.
+ * POST /api/chat — body: { messages, modelId, model? }.
+ * The connection and MCP servers come from the server-side config file; the browser
+ * picks which saved config to use and, optionally, a different model ID to run on it.
  */
 export async function POST(request: NextRequest) {
   const blocked = rejectCrossOrigin(request);
   if (blocked) return blocked;
 
-  const parsed = await readJsonBody<{ messages?: unknown; modelId?: unknown }>(request);
+  const parsed = await readJsonBody<{ messages?: unknown; modelId?: unknown; model?: unknown }>(request);
   if ("error" in parsed) return parsed.error;
   const { body } = parsed;
 
@@ -59,13 +62,18 @@ export async function POST(request: NextRequest) {
     }
 
     const { config } = await readConfig();
-    const model =
+    const saved =
       (typeof body.modelId === "string" && config.models.find((m) => m.id === body.modelId)) ||
       config.models.find((m) => m.isDefault) ||
       config.models[0];
-    if (!model) {
+    if (!saved) {
       return NextResponse.json({ error: "No model is configured. Add one under Configure LLMs." }, { status: 400 });
     }
+    if (body.model !== undefined && (typeof body.model !== "string" || !MODEL_ID_PATTERN.test(body.model))) {
+      return NextResponse.json({ error: "Invalid model ID." }, { status: 400 });
+    }
+    // Run the picked model ID on the saved config's connection (same provider, URL and key).
+    const model = typeof body.model === "string" ? { ...saved, model: body.model } : saved;
 
     const adapter = createAdapter(model);
     const enabledServers = config.servers.filter((server) => server.enabled);

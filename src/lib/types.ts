@@ -69,6 +69,24 @@ export type AppConfig = {
   servers: McpServerConfig[];
 };
 
+/** One pickable model in the composer: a model ID run on a saved config's connection. */
+export type ModelChoice = {
+  /** The saved LlmConfig whose connection (provider, URL, key) and settings are used. */
+  configId: string;
+  /** Model ID sent to the provider. */
+  model: string;
+};
+
+/** A provider connection's models, from GET /api/llm/models. */
+export type ModelCatalogGroup = {
+  /** Stable key for the connection (provider + base URL + key env var). */
+  key: string;
+  label: string;
+  models: ModelChoice[];
+  /** Set when the live list couldn't be loaded; `models` then holds only the saved configs' models. */
+  error?: string;
+};
+
 /** Result of POST /api/llm/probe. */
 export type ProbeResult = {
   ok: boolean;
