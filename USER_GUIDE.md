@@ -68,6 +68,21 @@ Each message bubble shows the time and the name of the model that produced the r
 
 The tool list disappears when the answer arrives.
 
+### Chat Commands
+
+Type one of these on its own in the message box and press **Enter**:
+
+| Command | Alias | Shows |
+|---|---|---|
+| `/mcp` | `/servers` | Every configured MCP server: enabled or disabled, transport, command or endpoint, auth env var (✓ set / ⚠ not set), env var *names* and timeout |
+| `/models` | `/llms` | Every configured LLM: provider, model ID, default, which one is in use, API key env var (✓ set / ⚠ not set), and how many models each provider offers in the dropdown |
+| `/help` | | The list of commands |
+
+- **Suggestions:** typing `/` shows matching commands. Use ↑/↓ to move, **Enter** or **Tab** to run, **Esc** to clear, or click one.
+- **Not sent or saved:** the result appears as a card in the chat. It isn't sent to the model or saved, so it's gone after a page reload. Close a card with its **×**. **Manage** opens the matching settings dialog.
+- **Key values stay hidden:** values of API keys and Environment JSON are never shown, only their names.
+- **When a message counts as a command:** only a single `/word` is treated as a command. Anything longer, such as `/etc/hosts what is this?`, is sent to the model as normal.
+
 ### Saved Chats
 
 - A chat is saved as soon as you send its first message. Its title is taken from that message.

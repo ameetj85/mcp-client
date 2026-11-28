@@ -14,7 +14,9 @@ import {
 
 import { BrandMark } from "@/components/brand-mark";
 import { ChatSidebar } from "@/components/chat-sidebar";
+import { CommandResultCard, type CommandResult } from "@/components/command-result-card";
 import { CopyButton } from "@/components/copy-button";
+import { parseCommand, suggestCommands, type ParsedCommand } from "@/lib/client/chat-commands";
 import { ComposerModelPicker, type PickerGroup, type PickerItem } from "@/components/composer-model-picker";
 import { LlmConfigDialog } from "@/components/llm-config-dialog";
 import { McpServerConfigDialog } from "@/components/mcp-server-config-dialog";
@@ -135,6 +137,10 @@ export default function Home() {
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
   /** Live progress (MCP connection, tool calls) of each chat with a request in flight. */
   const [progressById, setProgressById] = useState<Record<string, ChatProgress>>({});
+  /** Slash-command cards per chat (`chatKey` null = the new, unsaved chat). Kept in memory only. */
+  const [commandResults, setCommandResults] = useState<Array<{ chatKey: string | null; result: CommandResult }>>([]);
+  /** Highlighted entry in the slash-command suggestions. */
+  const [commandHighlight, setCommandHighlight] = useState(0);
   /** "auto": shown on desktop, hidden on mobile until opened. */
   const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
   const activeConversation = conversations.find((c) => c.id === activeId) ?? null;
@@ -306,7 +312,7 @@ export default function Home() {
     if (viewport) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [messages, isActivePending, activeId]);
+  }, [messages, isActivePending, activeId, commandResults]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -320,8 +326,39 @@ export default function Home() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isMenuOpen]);
 
+  const visibleCommandResults = commandResults.filter((e) => e.chatKey === activeId).map((e) => e.result);
+  /** Messages and command cards of the current chat, in time order. */
+  const timeline: Array<
+    { kind: "message"; at: string; message: ChatMessage } | { kind: "command"; at: string; result: CommandResult }
+  > = [
+    ...messages.map((message) => ({ kind: "message" as const, at: message.createdAt, message })),
+    ...visibleCommandResults.map((result) => ({ kind: "command" as const, at: result.createdAt, result })),
+  ].sort((a, b) => a.at.localeCompare(b.at));
+
+  const commandSuggestions = suggestCommands(input);
+  const highlightedSuggestion = Math.min(commandHighlight, Math.max(commandSuggestions.length - 1, 0));
+  const parseCommandIsKnown = (text: string) => parseCommand(text)?.kind === "command";
+
+  /** Runs a slash command locally: shows its card in the current chat. Never sent to the model. */
+  const runCommand = (parsed: NonNullable<ParsedCommand>) => {
+    const base = { id: crypto.randomUUID(), createdAt: new Date().toISOString() };
+    const result: CommandResult =
+      parsed.kind === "command" ? { ...base, command: parsed.id } : { ...base, unknown: parsed.name };
+    setCommandResults((prev) => [...prev, { chatKey: activeId, result }]);
+    setInput("");
+  };
+
+  const dismissCommandResult = (id: string) =>
+    setCommandResults((prev) => prev.filter((entry) => entry.result.id !== id));
+
   const sendMessage = async () => {
     const trimmed = input.trim();
+    // Slash commands work even while a reply is pending, and with no model configured.
+    const command = parseCommand(trimmed);
+    if (command) {
+      runCommand(command);
+      return;
+    }
     if (!trimmed || !activeChoice || (activeId !== null && pendingIds.has(activeId))) {
       return;
     }
@@ -346,6 +383,9 @@ export default function Home() {
     if (chatId === null) {
       chatId = createConversation(userMessage);
       setActiveId(chatId);
+      // Command cards shown before the first message move into the new chat.
+      const newId = chatId;
+      setCommandResults((prev) => prev.map((e) => (e.chatKey === null ? { ...e, chatKey: newId } : e)));
     } else {
       appendMessage(chatId, userMessage);
     }
@@ -852,7 +892,7 @@ export default function Home() {
             )}
             <ScrollArea ref={scrollRootRef} className="min-h-0 flex-1 rounded-xl border border-border bg-card/70 p-4">
               <div className="flex min-h-full flex-col justify-end gap-3 pr-2">
-                {messages.length === 0 && !isActivePending && (
+                {messages.length === 0 && !isActivePending && visibleCommandResults.length === 0 && (
                   <div className="m-auto flex max-w-sm flex-col items-center gap-2 py-10 text-center">
                     <Bot className="h-8 w-8 text-muted-foreground/70" />
                     <p className="text-base font-medium text-foreground">Start a new chat</p>
@@ -862,7 +902,23 @@ export default function Home() {
                     </p>
                   </div>
                 )}
-                {messages.map((message) => {
+                {timeline.map((entry) => {
+                  if (entry.kind === "command") {
+                    return (
+                      <CommandResultCard
+                        key={entry.result.id}
+                        result={entry.result}
+                        servers={servers}
+                        models={models}
+                        catalog={catalog}
+                        activeChoice={activeChoice}
+                        onDismiss={() => dismissCommandResult(entry.result.id)}
+                        onManageServers={() => setIsMcpDialogOpen(true)}
+                        onManageModels={() => setIsLlmDialogOpen(true)}
+                      />
+                    );
+                  }
+                  const message = entry.message;
                   const isUser = message.role === "user";
 
                   return (
@@ -903,7 +959,8 @@ export default function Home() {
               </div>
             </ScrollArea>
 
-            <Card className="relative rounded-2xl border-border bg-muted/60">
+            {/* overflow-visible: the slash-command suggestions pop up above this card. */}
+            <Card className="relative overflow-visible rounded-2xl border-border bg-muted/60">
               <CardContent className="p-2 md:p-3">
                 <LlmConfigDialog
                   open={isLlmDialogOpen}
@@ -945,12 +1002,64 @@ export default function Home() {
                 />
 
                 <div className="relative">
+                  {commandSuggestions.length > 0 && (
+                    <ul
+                      id="command-suggestions"
+                      role="listbox"
+                      aria-label="Commands"
+                      className="absolute right-0 bottom-full left-0 z-20 mb-2 overflow-hidden rounded-xl border border-border bg-popover p-1 text-sm shadow-md"
+                    >
+                      {commandSuggestions.map((c, index) => (
+                        <li
+                          key={c.id}
+                          role="option"
+                          aria-selected={index === highlightedSuggestion}
+                          onMouseDown={(event) => {
+                            event.preventDefault(); // keep focus in the textarea
+                            runCommand({ kind: "command", id: c.id });
+                          }}
+                          onMouseEnter={() => setCommandHighlight(index)}
+                          className={`flex cursor-pointer items-baseline gap-2 rounded-lg px-2 py-1.5 ${
+                            index === highlightedSuggestion ? "bg-accent text-accent-foreground" : ""
+                          }`}
+                        >
+                          <code className="font-mono font-medium">/{c.name}</code>
+                          <span className="text-muted-foreground">{c.description}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <Textarea
                     value={input}
-                    onChange={(event) => setInput(event.target.value)}
-                    placeholder="Ask your MCP-enabled assistant..."
+                    onChange={(event) => {
+                      setInput(event.target.value);
+                      setCommandHighlight(0);
+                    }}
+                    placeholder="Ask your MCP-enabled assistant… (type / for commands)"
                     className="min-h-[72px] resize-none border-border bg-card pr-14"
+                    aria-controls={commandSuggestions.length > 0 ? "command-suggestions" : undefined}
                     onKeyDown={(event) => {
+                      if (commandSuggestions.length > 0) {
+                        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                          event.preventDefault();
+                          const step = event.key === "ArrowDown" ? 1 : -1;
+                          setCommandHighlight(
+                            (highlightedSuggestion + step + commandSuggestions.length) % commandSuggestions.length
+                          );
+                          return;
+                        }
+                        // Tab, or Enter on a partial name like "/mo", runs the highlighted command.
+                        if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey && !parseCommandIsKnown(input))) {
+                          event.preventDefault();
+                          runCommand({ kind: "command", id: commandSuggestions[highlightedSuggestion].id });
+                          return;
+                        }
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          setInput("");
+                          return;
+                        }
+                      }
                       if (event.key === "Enter" && !event.shiftKey) {
                         event.preventDefault();
                         sendMessage();
