@@ -37,7 +37,7 @@ src/
 │   ├── brand-mark.tsx               # Header logo (same artwork as app/icon.svg; keep in sync)
 │   ├── composer-model-picker.tsx    # Composer dropdown: all models, grouped by provider, searchable (Base UI Combobox)
 │   ├── chat-sidebar.tsx             # Saved-chat list grouped by date; new/select/delete
-│   ├── pending-reply.tsx            # Placeholder bubble with elapsed time while a request runs
+│   ├── pending-reply.tsx            # Placeholder bubble: status, elapsed time, live MCP tool calls
 │   ├── model-picker.tsx             # LLM dialog's model ID field (Base UI Autocomplete); free text allowed
 │   ├── theme-toggle.tsx             # Light / Dark / System dropdown
 │   ├── llm-config-dialog.tsx        # LLM setup (owns its own form state)
@@ -49,6 +49,7 @@ src/
     ├── llm/providers.ts             # Provider registry (shared client/server, no secrets)
     ├── client/use-env-status.ts     # Hook: env var presence for the setup UI
     ├── client/chat-store.ts         # Saved chats in localStorage (useSyncExternalStore)
+    ├── client/ndjson.ts             # Reads the /api/chat NDJSON progress stream
     └── server/                      # Server-only modules (`import "server-only"`)
         ├── config-store.ts          # Read/validate/write mcp-client.config.json
         ├── request-guard.ts         # Cross-origin guard, body size cap, redacting logger
@@ -164,6 +165,20 @@ Each session keeps its **native** message history, so nothing is lost in transla
 
 Body: `{ messages, modelId, model? }`. `modelId` picks a saved config. The optional `model` (validated against `MODEL_ID_PATTERN`) replaces that config's model ID, so any model on the same connection can be used. The connection (provider, base URL, key env var) and the enabled MCP servers always come from the config file.
 
+### Response: NDJSON progress stream
+
+Invalid requests (no messages, bad model ID, no model configured) get a JSON `{ error }` with a 4xx status. Otherwise the response is `application/x-ndjson`, one `ChatStreamEvent` (`src/lib/types.ts`) per line:
+
+| Event | When |
+|---|---|
+| `connecting { serverCount }` | Before connecting to the enabled MCP servers (only if there are any) |
+| `thinking { step }` | Before each model turn; `step > 1` means after tool results |
+| `tool_start { id, server, tool }` | An MCP tool call begins |
+| `tool_end { id, ok, ms }` | It finished; `ok: false` for MCP errors and failures |
+| `done { content }` / `error { error }` | Exactly one of these ends the stream |
+
+The client (`readNdjson` in `src/lib/client/ndjson.ts`) folds events into a per-chat `ChatProgress`, which `PendingReply` renders. A stream that closes without `done`/`error` is shown as an error.
+
 ### Model catalog (`GET /api/llm/models`)
 
 - Saved configs are grouped by connection (`provider | resolved base URL | apiKeyEnvVar | apiVersion`), so each connection is listed once.
@@ -178,13 +193,14 @@ On the client side, `messages` is the active chat's history with error notices (
 ```
 Leading assistant messages (e.g. the welcome banner) are dropped
 adapter = createAdapter(model)              // resolves the API key from process.env
-open MCP clients for enabled servers        // tools carry the server's real descriptions
+emit connecting; open MCP clients           // tools carry the server's real descriptions
 session = adapter.start(system, history, tools)
 LOOP (max 6):
-  turn = session.next()
-  length  → return text + "hit output token limit" note
-  done / refusal → return text
-  tool_use → call each MCP tool (with timeout; failures become is_error results)
+  emit thinking; turn = session.next()
+  length  → done: text + "hit output token limit" note
+  done / refusal → done: text
+  tool_use → for each call: emit tool_start, call the MCP tool (with timeout;
+             failures become is_error results), emit tool_end
              (robots.txt retry, see below)
              session.addToolResults(results)
 ```

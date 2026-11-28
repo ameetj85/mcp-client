@@ -17,7 +17,8 @@ import { ChatSidebar } from "@/components/chat-sidebar";
 import { ComposerModelPicker, type PickerGroup, type PickerItem } from "@/components/composer-model-picker";
 import { LlmConfigDialog } from "@/components/llm-config-dialog";
 import { McpServerConfigDialog } from "@/components/mcp-server-config-dialog";
-import { PendingReply } from "@/components/pending-reply";
+import { PendingReply, type ChatProgress } from "@/components/pending-reply";
+import { readNdjson } from "@/lib/client/ndjson";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,6 +41,7 @@ import {
 import type {
   AppConfig,
   ChatApiMessage,
+  ChatStreamEvent,
   ChatMessage,
   LlmConfig,
   McpServerConfig,
@@ -53,6 +55,8 @@ type LlmDraft = Omit<LlmConfig, "id" | "isDefault">;
 /** Pre-server-config versions stored settings here; read once to migrate them. */
 const MODELS_STORAGE_KEY = "mcp-client.models";
 const SERVERS_STORAGE_KEY = "mcp-client.servers";
+const EMPTY_PROGRESS: ChatProgress = { phase: "starting", step: 0, tools: [] };
+
 /** The model picked in the composer, remembered in this browser as a JSON ModelChoice. */
 const SELECTED_MODEL_STORAGE_KEY = "mcp-client.selected-model";
 
@@ -128,6 +132,8 @@ export default function Home() {
   const [activeId, setActiveId] = useState<string | null>(null);
   /** Chats with a request in flight. */
   const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  /** Live progress (MCP connection, tool calls) of each chat with a request in flight. */
+  const [progressById, setProgressById] = useState<Record<string, ChatProgress>>({});
   /** "auto": shown on desktop, hidden on mobile until opened. */
   const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
   const activeConversation = conversations.find((c) => c.id === activeId) ?? null;
@@ -365,11 +371,51 @@ export default function Home() {
         body: JSON.stringify({ messages: apiMessages, modelId: choice.configId, model: choice.model }),
       });
 
-      const payload = (await response.json()) as { content?: string; error?: string };
-      if (!response.ok) {
-        throw new Error(payload.error ?? "Chat request failed.");
+      // Bad requests come back as plain JSON errors; everything else is an NDJSON event stream.
+      if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("ndjson")) {
+        const payload = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(payload.error ?? `Chat request failed (HTTP ${response.status}).`);
       }
-      reply(payload.content ?? "No response content.");
+
+      const updateProgress = (change: (p: ChatProgress) => ChatProgress) =>
+        setProgressById((prev) => ({ ...prev, [targetId]: change(prev[targetId] ?? EMPTY_PROGRESS) }));
+
+      let outcome: { content: string } | { error: string } | null = null;
+      await readNdjson<ChatStreamEvent>(response.body, (event) => {
+        switch (event.type) {
+          case "connecting":
+            updateProgress((p) => ({ ...p, phase: "connecting" }));
+            break;
+          case "thinking":
+            updateProgress((p) => ({ ...p, phase: "thinking", step: event.step }));
+            break;
+          case "tool_start":
+            updateProgress((p) => ({
+              ...p,
+              tools: [...p.tools, { id: event.id, server: event.server, tool: event.tool, status: "running" }],
+            }));
+            break;
+          case "tool_end":
+            updateProgress((p) => ({
+              ...p,
+              tools: p.tools.map((t) =>
+                t.id === event.id ? { ...t, status: event.ok ? "ok" : "error", ms: event.ms } : t
+              ),
+            }));
+            break;
+          case "done":
+            outcome = { content: event.content };
+            break;
+          case "error":
+            outcome = { error: event.error };
+            break;
+        }
+      });
+
+      const result = outcome as { content: string } | { error: string } | null;
+      if (!result) throw new Error("The connection closed before the reply finished.");
+      if ("error" in result) throw new Error(result.error);
+      reply(result.content || "No response content.");
     } catch (error) {
       reply(
         error instanceof Error ? `Error: ${error.message}` : "Unexpected error while contacting the server.",
@@ -379,6 +425,11 @@ export default function Home() {
       setPendingIds((prev) => {
         const next = new Set(prev);
         next.delete(targetId);
+        return next;
+      });
+      setProgressById((prev) => {
+        const next = { ...prev };
+        delete next[targetId];
         return next;
       });
     }
@@ -837,7 +888,11 @@ export default function Home() {
                   );
                 })}
                 {isActivePending && (
-                  <PendingReply key={activeId} modelName={activeChoice ? toPickerItem(activeChoice).title : "model"} />
+                  <PendingReply
+                    key={activeId}
+                    modelName={activeChoice ? toPickerItem(activeChoice).title : "model"}
+                    progress={activeId ? progressById[activeId] : undefined}
+                  />
                 )}
               </div>
             </ScrollArea>

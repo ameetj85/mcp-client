@@ -69,6 +69,20 @@ export type AppConfig = {
   servers: McpServerConfig[];
 };
 
+/**
+ * Progress events streamed by POST /api/chat as NDJSON (one JSON object per line).
+ * The stream always ends with exactly one `done` or `error` event.
+ */
+export type ChatStreamEvent =
+  /** Connecting to the enabled MCP servers. */
+  | { type: "connecting"; serverCount: number }
+  /** The model is working on its next turn (`step` counts from 1). */
+  | { type: "thinking"; step: number }
+  | { type: "tool_start"; id: string; server: string; tool: string }
+  | { type: "tool_end"; id: string; ok: boolean; ms: number }
+  | { type: "done"; content: string }
+  | { type: "error"; error: string };
+
 /** One pickable model in the composer: a model ID run on a saved config's connection. */
 export type ModelChoice = {
   /** The saved LlmConfig whose connection (provider, URL, key) and settings are used. */
