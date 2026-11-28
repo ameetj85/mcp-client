@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { ModelPicker } from "@/components/model-picker";
 import {
   Select,
   SelectContent,
@@ -65,21 +66,21 @@ function EnvStatusBadge({ name, status }: { name: string; status?: EnvVarStatus 
   if (!name) return null;
   if (status === "set") {
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-emerald-700">
+      <span className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
         <CheckCircle2 className="h-3.5 w-3.5" /> {name} is set on the server
       </span>
     );
   }
   if (status === "missing") {
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-amber-700">
+      <span className="inline-flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
         <AlertTriangle className="h-3.5 w-3.5" /> {name} is not set — add it to .env.local and restart the server
       </span>
     );
   }
   if (status === "invalid") {
     return (
-      <span className="inline-flex items-center gap-1 text-xs text-red-600">
+      <span className="inline-flex items-center gap-1 text-xs text-red-600 dark:text-red-400">
         <XCircle className="h-3.5 w-3.5" /> Use an upper-case name ending in _API_KEY, _KEY, _TOKEN or _SECRET
       </span>
     );
@@ -210,19 +211,19 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
         </DialogHeader>
 
         <div className="grid gap-3">
-          {models.length === 0 && <p className="text-sm text-slate-500">No models yet. Add one below.</p>}
+          {models.length === 0 && <p className="text-sm text-muted-foreground">No models yet. Add one below.</p>}
           {models.map((model) => {
             const status = model.apiKeyEnvVar ? envStatus[model.apiKeyEnvVar] : undefined;
             return (
-              <Card key={model.id} className={`border-slate-200 ${editingId === model.id ? "ring-2 ring-blue-400" : ""}`}>
+              <Card key={model.id} className={`border-border ${editingId === model.id ? "ring-2 ring-blue-400" : ""}`}>
                 <CardContent className="flex items-center justify-between gap-3 p-3">
                   <div className="min-w-0 flex-1 space-y-1">
-                    <p className="text-sm font-semibold text-slate-900">{model.label}</p>
-                    <p className="truncate text-xs text-slate-600">
+                    <p className="text-sm font-semibold text-foreground">{model.label}</p>
+                    <p className="truncate text-xs text-muted-foreground">
                       {getProvider(model.provider).label} • {model.model}
                     </p>
                     {status === "missing" && (
-                      <p className="flex items-center gap-1 text-xs text-amber-700">
+                      <p className="flex items-center gap-1 text-xs text-amber-700 dark:text-amber-400">
                         <AlertTriangle className="h-3 w-3" /> {model.apiKeyEnvVar} not set
                       </p>
                     )}
@@ -243,7 +244,7 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
                     <Button
                       variant="outline"
                       size="icon"
-                      className="h-8 w-8 shrink-0 text-red-500 hover:bg-red-50 hover:text-red-600"
+                      className="h-8 w-8 shrink-0 text-red-500 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-600 dark:hover:text-red-300"
                       onClick={() => {
                         onDelete(model.id);
                         if (editingId === model.id) reset();
@@ -262,7 +263,7 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
         <Separator />
 
         <div className="grid gap-3">
-          <p className="text-sm font-medium text-slate-900">{editingId ? "Edit model" : "Add a model"}</p>
+          <p className="text-sm font-medium text-foreground">{editingId ? "Edit model" : "Add a model"}</p>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             <div className="grid gap-2">
@@ -299,13 +300,13 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
               />
             </div>
           </div>
-          {preset.hint && <p className="-mt-1 text-xs text-slate-500">{preset.hint}</p>}
+          {preset.hint && <p className="-mt-1 text-xs text-muted-foreground">{preset.hint}</p>}
 
           <div className="grid gap-2">
             <Label htmlFor="llm-base-url">
               Base URL{" "}
               {preset.defaultBaseUrl || preset.protocol === "anthropic" ? (
-                <span className="font-normal text-slate-400">(optional)</span>
+                <span className="font-normal text-muted-foreground/70">(optional)</span>
               ) : null}
             </Label>
             <Input
@@ -319,7 +320,7 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
           <div className="grid gap-2">
             <Label htmlFor="llm-api-key-env">
               API key env variable{" "}
-              {!preset.requiresApiKey && <span className="font-normal text-slate-400">(optional)</span>}
+              {!preset.requiresApiKey && <span className="font-normal text-muted-foreground/70">(optional)</span>}
             </Label>
             <div className="flex items-center gap-2">
               <Input
@@ -344,36 +345,35 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
                 {preset.supportsModelList ? "Test & load models" : "Test connection"}
               </Button>
             </div>
-            <Input
+            <ModelPicker
               id="llm-model"
-              list="llm-model-options"
               value={draft.model}
-              onChange={(event) => set("model", event.target.value)}
+              onChange={(value) => set("model", value)}
+              models={modelOptions}
+              isLoading={isProbing}
+              onOpen={() => {
+                // Load the live list the first time the dropdown opens.
+                if (!probe && !isProbing && preset.supportsModelList) void runProbe();
+              }}
               placeholder={preset.defaultModel || (preset.protocol === "azure-openai" ? "my-gpt-deployment" : "Type or pick a model")}
-              autoComplete="off"
             />
-            <datalist id="llm-model-options">
-              {modelOptions.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
             {probe &&
               (probe.ok ? (
-                <p className="flex items-center gap-1 text-xs text-emerald-700">
+                <p className="flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-400">
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   Connected in {probe.latencyMs} ms
                   {probe.models.length > 0 ? ` · ${probe.models.length} models available (pick from the list)` : ""}
                 </p>
               ) : (
-                <p className="flex items-start gap-1 text-xs text-red-600">
+                <p className="flex items-start gap-1 text-xs text-red-600 dark:text-red-400">
                   <XCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   {probe.error}
                 </p>
               ))}
           </div>
 
-          <details className="rounded-lg border border-slate-200 px-3 py-2">
-            <summary className="cursor-pointer text-sm text-slate-700">Advanced</summary>
+          <details className="rounded-lg border border-border px-3 py-2">
+            <summary className="cursor-pointer text-sm text-foreground/80">Advanced</summary>
             <div className="mt-3 grid gap-3">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 {preset.supportsEffort && (
@@ -397,7 +397,7 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
                         ))}
                       </SelectContent>
                     </Select>
-                    <p className="text-xs text-slate-500">Higher effort = deeper reasoning, more tokens.</p>
+                    <p className="text-xs text-muted-foreground">Higher effort = deeper reasoning, more tokens.</p>
                   </div>
                 )}
                 {preset.supportsTemperature && (
@@ -415,7 +415,7 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
                       }
                       placeholder="Provider default"
                     />
-                    <p className="text-xs text-slate-500">Leave empty for reasoning models that reject it.</p>
+                    <p className="text-xs text-muted-foreground">Leave empty for reasoning models that reject it.</p>
                   </div>
                 )}
                 <div className="grid gap-2">
@@ -457,7 +457,7 @@ export function LlmConfigDialog({ open, onOpenChange, models, onSave, onDelete, 
             </div>
           </details>
 
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         </div>
 
         <DialogFooter className="gap-2">

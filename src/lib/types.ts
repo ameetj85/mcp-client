@@ -5,7 +5,20 @@ export type ChatMessage = {
   role: "user" | "assistant";
   content: string;
   modelName: string;
+  /** ISO 8601 timestamp. */
   createdAt: string;
+  /** Error notices are shown in the chat but never sent back to the model. */
+  isError?: boolean;
+};
+
+/** A saved chat (stored in the browser's localStorage). */
+export type Conversation = {
+  id: string;
+  title: string;
+  /** ISO 8601 timestamps. */
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
 };
 
 export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";

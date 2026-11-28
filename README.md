@@ -2,7 +2,8 @@
 
 This project is a Next.js chat client with:
 
-- A single main chat page
+- A single main chat page with a sidebar of saved chats (stored in browser localStorage)
+- Light / Dark / System theme
 - Support for **Anthropic Claude** (official SDK) and **any OpenAI-compatible LLM**: OpenAI, Azure OpenAI, OpenRouter, Gemini, Groq, Mistral, DeepSeek, xAI, Together, Ollama, LM Studio, vLLM, …
 - Preset-driven LLM setup: pick a provider and the base URL and env var name are filled in; **Test & load models** checks the connection and lists the models available to your key
 - MCP server configuration for stdio, SSE, and HTTP transports
@@ -30,7 +31,12 @@ OPENAI_API_KEY=sk-...
 MCP_SERVER_AUTH_HEADER=Bearer ...
 ```
 
-Env var names must be upper case and end in `_API_KEY`, `_KEY`, `_TOKEN`, `_SECRET`, `_AUTH` or `_HEADER`. Restart the server after editing `.env.local`.
+Env var names must be upper case and end in `_API_KEY`, `_KEY`, `_TOKEN`, `_SECRET`, `_AUTH`, `_AUTH_HEADER` or `_HEADER`. Restart the server after editing `.env.local`.
+
+- **HTTP/SSE MCP servers:** the auth env var's value is sent as-is as the `Authorization` header, so include the scheme (`Bearer ...`).
+- **stdio MCP servers** get the app server's whole environment, so their tokens also belong in `.env.local`. Don't put tokens in a server's Environment JSON field: it is saved in plain text in `mcp-client.config.json`.
+
+See [USER_GUIDE.md](USER_GUIDE.md#connect-the-github-mcp-server) for a worked example (GitHub MCP server).
 
 ## Getting Started
 
@@ -41,7 +47,7 @@ npm run dev
 
 Open http://localhost:3000. The default model is **Claude Opus 5.5** (`claude-opus-5-5`). Set `ANTHROPIC_API_KEY`, or pick another model under **Configure LLMs**.
 
-Settings saved by earlier versions in browser localStorage are imported into `mcp-client.config.json` automatically on first load.
+Models and MCP servers are saved in `mcp-client.config.json` in the project root (override with `MCP_CLIENT_CONFIG_PATH`). Settings saved by earlier versions in browser localStorage are imported into it automatically on first load. Chat history and the theme choice stay in the browser.
 
 ## Build and Validate
 
@@ -52,7 +58,8 @@ npm run build
 
 ## Implementation Overview
 
-- Chat UI: [src/app/page.tsx](src/app/page.tsx)
+- Chat UI: [src/app/page.tsx](src/app/page.tsx), sidebar in [src/components/chat-sidebar.tsx](src/components/chat-sidebar.tsx)
+- Saved chats (localStorage): [src/lib/client/chat-store.ts](src/lib/client/chat-store.ts)
 - Chat API route (tool-use loop): [src/app/api/chat/route.ts](src/app/api/chat/route.ts)
 - Config API: [src/app/api/config/route.ts](src/app/api/config/route.ts), store in [src/lib/server/config-store.ts](src/lib/server/config-store.ts)
 - Provider registry: [src/lib/llm/providers.ts](src/lib/llm/providers.ts)

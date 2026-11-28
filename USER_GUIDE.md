@@ -47,20 +47,29 @@ Open **http://localhost:3000** in your browser.
 
 When you open the app you will see:
 
-- A **chat history pane** (centre) — messages appear here.
-- A **text input** at the bottom — type your message and press **Enter** or click the send button.
-- A **toolbar** at the top with three controls:
-  - **Hamburger menu (≡)** — quick-access shortcuts.
-  - **LLM button** (slider icon) — opens the LLM configuration dialog.
-  - **MCP Servers button** (server icon) — opens the MCP server configuration dialog.
+- A **chat list** (left) — your saved chats, grouped by date (Today, Yesterday, Previous 7 days, …). Click one to open it, or click **New chat** to start a fresh one. Hover a chat to delete it. Hide the list with the collapse button; on small screens it opens over the chat and closes when you tap outside it.
+- A **chat pane** (centre) — the messages of the current chat.
+- A **text input** at the bottom — type your message and press **Enter** (Shift+Enter for a new line) or click the send button.
+- A **toolbar** at the top:
+  - **Show chat list** and **New chat** buttons (when the chat list is hidden).
+  - The current chat's title and the default model.
+  - **Theme** dropdown — Light, Dark or System (follows your OS setting).
+  - **Menu (☰)** — **Configure LLMs** and **Define MCP Servers**.
 
-Each message bubble shows the timestamp and the name of the model that produced the response.
+Each message bubble shows the time and the name of the model that produced the response. While a reply is on its way, a placeholder bubble shows how long it has been waiting. Long waits usually mean the model is calling tools.
+
+### Saved Chats
+
+- A chat is saved as soon as you send its first message. Its title is taken from that message.
+- You can switch to another chat while one is still waiting for a reply. The reply is added to the chat it was asked in.
+- Chats are stored **in this browser** (localStorage), not on the server. They don't follow you to another browser or device, and clearing site data deletes them. Browsers allow about 5 MB; if it fills up, a warning appears and you'll need to delete old chats.
+- Error notices (red bubbles) stay visible in the chat but are not sent back to the model.
 
 ---
 
 ## Configuring LLM Models
 
-Open the menu (**≡**) and choose **Configure LLMs**.
+Open the menu (**☰**) and choose **Configure LLMs**.
 
 ### Understanding the Defaults
 
@@ -78,7 +87,7 @@ These are just starting points. Edit or delete them freely.
 1. **Provider**: pick one from the list. The base URL and API key env variable fill in automatically.
 2. **API key env variable**: the name of the variable in `.env.local` that holds your key. A status line underneath tells you whether the server can see it (✓ set / ⚠ not set).
 3. **Test & load models**: checks the connection with your key and loads the models available to it. This costs no tokens; Azure sends a 1-token request instead.
-4. **Model**: type a model ID or pick one from the suggestions. For Azure, enter your **deployment name**.
+4. **Model**: type a model ID or open the dropdown to pick one. Opening it the first time loads the live model list for your key; typing filters the list, and you can still enter any ID by hand. For Azure, enter your **deployment name**.
 5. **Display name** (optional): defaults to "Provider · model".
 6. **Advanced** (optional):
    - **Effort** (Anthropic): how deeply the model reasons. Higher means better answers on hard tasks and more tokens.
@@ -117,7 +126,7 @@ Settings are saved on the server in `mcp-client.config.json` in the project root
 
 ## Configuring MCP Servers
 
-Click the **server icon** in the top toolbar to open the MCP Server Configuration dialog.
+Open the menu (**☰**) and choose **Define MCP Servers**.
 
 MCP servers extend what the AI can do. Each server exposes a set of **tools** — the AI decides on its own when to call them based on your prompt.
 
@@ -143,7 +152,9 @@ Click **Add MCP Server** inside the MCP dialog, then fill in the form:
 | **Arguments** | Space-separated args; quote args that contain spaces | `@modelcontextprotocol/server-filesystem ./` |
 | **Environment JSON** | Extra env vars for the child process as a JSON object | `{"NODE_ENV":"production"}` |
 | **Auth Header Env Var** | Leave blank for stdio | |
-| **Timeout (ms)** | Max wait time | `30000` |
+| **Timeout (ms)** | Max wait for connecting, listing tools and each tool call | `30000` |
+
+> **Secrets for stdio servers:** a stdio server automatically receives all of the app server's environment variables, including everything in `.env.local`. So put tokens in `.env.local`, not in **Environment JSON**. Anything typed into Environment JSON is saved in plain text in `mcp-client.config.json`.
 
 #### For an SSE or HTTP server
 
@@ -152,7 +163,8 @@ Click **Add MCP Server** inside the MCP dialog, then fill in the form:
 | **Server Name** | Display label | `Remote Web Search` |
 | **Transport** | Select `sse` or `http` | |
 | **Endpoint URL** | Full URL to the server | `https://my-mcp.example.com/mcp` |
-| **Auth Header Env Var** | Env var whose value is sent as the `Authorization` header | `MCP_AUTH_TOKEN` |
+| **Auth Header Env Var** | Env var whose value is sent **as-is** as the `Authorization` header. Include the scheme in the value, e.g. `Bearer abc123` | `MCP_AUTH_HEADER` |
+| **Timeout (ms)** | Max wait for connecting, listing tools and each tool call | `30000` |
 
 ### Quick Import from JSON
 
@@ -188,7 +200,9 @@ Instead of filling the form manually, click **Quick import from JSON** and paste
 }
 ```
 
-Click **Import** and the form fields are pre-filled automatically. Review and adjust, then click **Add Server**.
+Click **Import** and the form fields are pre-filled automatically. Review and adjust, then click **Create MCP Server**.
+
+Snippets often include an `env` block with a token in it. Delete the token from **Environment JSON** after importing and put it in `.env.local` instead (see the secrets note above).
 
 ### Enabling and Disabling Servers
 
@@ -198,6 +212,10 @@ Each server card has an **Enabled / Disabled** toggle. Only enabled servers are 
 
 - Click **Edit** to open the form pre-filled with the server's current settings.
 - Click **Delete** to remove the server (a confirmation dialog appears first).
+
+### Where Server Settings Are Saved
+
+MCP servers are saved alongside your models in `mcp-client.config.json` in the project root (or wherever `MCP_CLIENT_CONFIG_PATH` points). Each server is stored with every field from the form. Env var *names* are stored, not their values, but **Environment JSON** is stored exactly as typed.
 
 ---
 
@@ -233,6 +251,38 @@ You do not need to do anything special to trigger tool use — just ask naturall
 3. Open MCP Servers → Add MCP Server → paste your server's JSON snippet → Import.
 4. Chat away.
 
+### Connect the GitHub MCP Server
+
+First create a fine-grained personal access token on GitHub (**Settings → Developer settings → Personal access tokens**), limited to the repos and permissions you want the AI to have. Then pick one of the two setups below, restart `npm run dev`, enable the server, and ask something like _"List my open PRs in owner/repo"_.
+
+**Option A: GitHub's hosted server (http, no install)**
+
+1. Add to `.env.local` (note the `Bearer ` prefix):
+   ```
+   GITHUB_MCP_AUTH_HEADER=Bearer github_pat_...
+   ```
+2. Define MCP Servers → Add MCP Server:
+   - Server Name: `GitHub`
+   - Transport: `http`
+   - Endpoint: `https://api.githubcopilot.com/mcp/`
+   - Authorization Header Env Variable: `GITHUB_MCP_AUTH_HEADER`
+
+**Option B: local server in Docker (stdio)**
+
+1. Add to `.env.local`:
+   ```
+   GITHUB_PERSONAL_ACCESS_TOKEN=github_pat_...
+   ```
+2. Run `docker pull ghcr.io/github/github-mcp-server` once, so the first connection doesn't time out while downloading.
+3. Define MCP Servers → Add MCP Server:
+   - Server Name: `GitHub`
+   - Transport: `stdio`
+   - Command: `docker`
+   - Args: `run -i --rm -e GITHUB_PERSONAL_ACCESS_TOKEN ghcr.io/github/github-mcp-server`
+   - Environment Variables (JSON): `{}`
+
+   `-e GITHUB_PERSONAL_ACCESS_TOKEN` with no value tells Docker to copy that one variable from the app's environment into the container, so the token never goes in the config file.
+
 ### Add an Azure OpenAI Deployment
 
 1. Add your key to `.env.local`:
@@ -254,18 +304,23 @@ You do not need to do anything special to trigger tool use — just ask naturall
 |---|---|---|
 | "Missing required environment variable: OPENAI_API_KEY" | The env var is not set | Add it to `.env.local` and restart `npm run dev` |
 | "Invalid base URL" / "Could not connect to …" | Typo in the Base URL, or the local server isn't running | Check the scheme (`https://`); use **Test & load models** to verify |
-| "Env variable … is not allowed" | Env var name doesn't follow the naming rule | Use an upper-case name ending in `_API_KEY`, `_KEY`, `_TOKEN`, `_SECRET`, `_AUTH` or `_HEADER` |
+| "Env variable … is not allowed" | Env var name doesn't follow the naming rule | Use an upper-case name ending in `_API_KEY`, `_KEY`, `_TOKEN`, `_SECRET`, `_AUTH`, `_AUTH_HEADER` or `_HEADER` |
+| HTTP/SSE server returns 401 | The auth env var holds only the token | Include the scheme in the value: `Bearer <token>` |
+| "Connecting to MCP server … timed out" | The server is slow to start (e.g. Docker downloading an image) | Pre-pull or pre-install it, or raise **Timeout (ms)** |
 | "Anthropic rejected the API key" | Wrong or revoked key | Check the value in `.env.local` and restart |
 | AI replies but never uses tools | MCP server is disabled or failed to connect | Check the Enabled toggle; check your terminal for connection errors |
 | stdio server fails silently | The command is not installed | Run the command manually in a terminal to verify it works |
 | "Tool execution reached max loop depth" | Prompt is too broad and the AI keeps calling tools without converging | Rephrase with a more specific goal |
 | Settings missing | `mcp-client.config.json` was deleted or moved | Re-enter your config, or set `MCP_CLIENT_CONFIG_PATH` to the file location |
+| "Browser storage is full…" | Saved chats reached the browser's ~5 MB limit | Delete old chats from the chat list |
+| Chats missing | Different browser/profile, or site data was cleared | Chats live only in the browser where they were created |
 
 ---
 
 ## Data Privacy
 
 - **Your messages** are sent to the LLM provider you configure. Review their privacy policies.
-- **Your API keys** never leave the server. The config file stores env var _names_, not values.
+- **Your API keys** never leave the server. The config file stores env var _names_, not values (except anything you type into an MCP server's Environment JSON).
+- **Your chat history** is stored only in your browser's localStorage, along with your theme choice.
 - **MCP tool results** (e.g. file contents) are included in the conversation context sent to the LLM.
 - **No data** is stored on any external server by this application itself — everything is local.

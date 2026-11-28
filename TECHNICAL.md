@@ -24,6 +24,7 @@
 ```
 src/
 ├── app/
+│   ├── layout.tsx                   # Root layout; inline theme script runs before first paint
 │   ├── page.tsx                     # Chat page (client component)
 │   └── api/
 │       ├── chat/route.ts            # POST /api/chat — tool-use loop
@@ -31,13 +32,19 @@ src/
 │       ├── config/env-status/route.ts  # GET — is each env var set? (never returns values)
 │       └── llm/probe/route.ts       # POST — test connection + list models
 ├── components/
+│   ├── chat-sidebar.tsx             # Saved-chat list grouped by date; new/select/delete
+│   ├── pending-reply.tsx            # Placeholder bubble with elapsed time while a request runs
+│   ├── model-picker.tsx             # Model ID combobox (Base UI Autocomplete); free text allowed
+│   ├── theme-toggle.tsx             # Light / Dark / System dropdown
 │   ├── llm-config-dialog.tsx        # LLM setup (owns its own form state)
 │   ├── mcp-server-config-dialog.tsx # MCP server setup
 │   └── ui/                          # shadcn/ui primitives
 └── lib/
-    ├── types.ts                     # Shared types (LlmConfig, McpServerConfig, AppConfig, …)
+    ├── types.ts                     # Shared types (ChatMessage, Conversation, LlmConfig, McpServerConfig, …)
+    ├── theme.ts                     # Theme preference storage + pre-paint init script
     ├── llm/providers.ts             # Provider registry (shared client/server, no secrets)
     ├── client/use-env-status.ts     # Hook: env var presence for the setup UI
+    ├── client/chat-store.ts         # Saved chats in localStorage (useSyncExternalStore)
     └── server/                      # Server-only modules (`import "server-only"`)
         ├── config-store.ts          # Read/validate/write mcp-client.config.json
         ├── request-guard.ts         # Cross-origin guard, body size cap, redacting logger
@@ -86,6 +93,22 @@ Model and MCP server configuration lives **server-side** in `mcp-client.config.j
 ### `McpServerConfig`
 
 Unchanged from earlier versions: `name`, `transport` (`stdio` / `sse` / `http`), `command`, `args`, `endpoint`, `authHeaderEnvVar`, `envJson`, `timeoutMs`, `enabled`. `timeoutMs` is now enforced for connecting, listing tools and every tool call.
+
+How `mcp.ts` uses these fields:
+
+- **stdio:** the child process gets the app server's whole `process.env` (including `.env.local`), with `envJson` merged on top. `args` is split on whitespace, and quoted tokens are kept together. The working directory is `process.cwd()`. Because `envJson` is stored in plain text in the config file, document secrets as `.env.local` entries instead. For Docker-based servers, use `-e NAME` (no value) to forward one variable.
+- **http / sse:** `process.env[authHeaderEnvVar]` is sent unchanged as the `Authorization` header, so the value must include the scheme (`Bearer …`). A missing variable fails the request with "Missing required environment variable".
+
+### Browser-side state
+
+These stay in `localStorage` and never reach the server config:
+
+| Key | Contents |
+|---|---|
+| `mcp-client.chats.v1` | `{ version: 1, conversations: Conversation[] }`. Each `Conversation` has `id`, `title` (first message, max 60 chars), `createdAt`, `updatedAt` and `messages`. Sorted by `updatedAt`; synced across tabs via the `storage` event. |
+| `mcp-client.theme` | `light` or `dark`; absent = `system`. An inline script in `layout.tsx` applies it before hydration to avoid a flash. |
+
+`chat-store.ts` keeps an in-memory cache so `useSyncExternalStore` gets a stable snapshot. If a write fails (usually `QuotaExceededError`), the in-memory copy is kept and the UI shows a warning.
 
 ---
 
@@ -136,6 +159,8 @@ Each session keeps its **native** message history, so nothing is lost in transla
 
 Body: `{ messages, modelId }`. The browser only picks a saved model; the model config and the enabled MCP servers are loaded from the config file.
 
+On the client side, `messages` is the active chat's history with error notices (`isError: true`) filtered out. A new chat is saved when its first message is sent. Each chat with a request in flight is tracked separately (`pendingIds`), and the reply is appended to the chat it came from, even if the user has since switched chats.
+
 ```
 Leading assistant messages (e.g. the welcome banner) are dropped
 adapter = createAdapter(model)              // resolves the API key from process.env
@@ -173,7 +198,8 @@ If a tool result mentions `robots.txt` together with `blocked`/`restriction`/`di
 ANTHROPIC_API_KEY=sk-ant-...
 OPENAI_API_KEY=sk-...
 OPENROUTER_API_KEY=sk-or-...
-MCP_SERVER_AUTH=Bearer eyJ...
+MCP_SERVER_AUTH=Bearer eyJ...          # sent verbatim as the Authorization header
+GITHUB_PERSONAL_ACCESS_TOKEN=github_pat_...  # read by a stdio MCP server via inherited env
 # Optional: alternative config file location
 # MCP_CLIENT_CONFIG_PATH=/path/to/mcp-client.config.json
 ```
