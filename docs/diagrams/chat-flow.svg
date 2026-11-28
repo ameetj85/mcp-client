@@ -1,0 +1,262 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1650" height="2811" viewBox="0 0 1650 2811" font-family="'Segoe UI', -apple-system, Helvetica, Arial, sans-serif">
+<title>Chat request flow: from typing a prompt to the reply appearing</title>
+<style>
+    .halo { paint-order: stroke; stroke: #ffffff; stroke-width: 4px; stroke-linejoin: round; }
+    .lbl { font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace; font-size: 10.5px; fill: #0f172a; }
+    .sub { font-size: 10.5px; fill: #64748b; }
+    .note { font-size: 11.5px; fill: #1e293b; }
+    .phase { font-size: 13px; font-weight: 600; fill: #0f172a; }
+    .hTitle { font-size: 12.5px; font-weight: 600; fill: #0f172a; }
+    .hFile { font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace; font-size: 10px; fill: #334155; }
+    .frame { font-size: 11px; font-weight: 600; fill: #475569; }
+  </style>
+<defs><marker id="ah-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1e293b"/></marker><marker id="ah-return" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="ah-event" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#0d9488"/></marker></defs>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="30" y="28" font-size="17" font-weight="700" fill="#0f172a">Chat request flow — from typing a prompt to the reply</text>
+<line x1="550" y1="24" x2="584" y2="24" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<text x="592" y="28" font-size="11.5" fill="#334155">call / request</text>
+<line x1="709.6" y1="24" x2="743.6" y2="24" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<text x="751.6" y="28" font-size="11.5" fill="#334155">return value / response</text>
+<line x1="926.8000000000001" y1="24" x2="960.8000000000001" y2="24" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="2 3" marker-end="url(#ah-event)"/>
+<text x="968.8000000000001" y="28" font-size="11.5" fill="#334155">NDJSON progress event (streamed to the browser)</text>
+<rect x="8" y="174" width="1634" height="201" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+<rect x="8" y="379" width="1634" height="248" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<rect x="8" y="631" width="1634" height="240" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+<rect x="8" y="875" width="1634" height="961" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<rect x="8" y="1840" width="1634" height="606" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+<rect x="8" y="2450" width="1634" height="337" rx="10" fill="#ffffff" stroke="#e2e8f0"/>
+<line x1="113" y1="138" x2="113" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="291" y1="138" x2="291" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="469" y1="138" x2="469" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="647" y1="138" x2="647" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="825" y1="138" x2="825" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="1003" y1="138" x2="1003" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="1181" y1="138" x2="1181" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="1359" y1="138" x2="1359" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="1537" y1="138" x2="1537" y2="2787" stroke="#cbd5e1" stroke-width="1.2" stroke-dasharray="4 4"/>
+<rect x="30" y="56" width="166" height="82" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.4"/>
+<text x="113" y="75" text-anchor="middle" class="hTitle">User</text>
+<text x="113" y="92" text-anchor="middle" class="hFile">types a prompt</text>
+<rect x="208" y="56" width="166" height="82" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="291" y="75" text-anchor="middle" class="hTitle">Chat page (UI)</text>
+<text x="291" y="92" text-anchor="middle" class="hFile">src/app/page.tsx</text>
+<rect x="386" y="56" width="166" height="82" rx="8" fill="#dbeafe" stroke="#3b82f6" stroke-width="1.4"/>
+<text x="469" y="75" text-anchor="middle" class="hTitle">Client helpers</text>
+<text x="469" y="92" text-anchor="middle" class="hFile">src/lib/client/</text>
+<text x="469" y="105" text-anchor="middle" class="hFile">chat-commands.ts</text>
+<text x="469" y="118" text-anchor="middle" class="hFile">chat-store.ts</text>
+<text x="469" y="131" text-anchor="middle" class="hFile">ndjson.ts</text>
+<rect x="564" y="56" width="166" height="82" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+<text x="647" y="75" text-anchor="middle" class="hTitle">API routes</text>
+<text x="647" y="92" text-anchor="middle" class="hFile">src/app/api/</text>
+<text x="647" y="105" text-anchor="middle" class="hFile">chat/route.ts</text>
+<text x="647" y="118" text-anchor="middle" class="hFile">config/route.ts</text>
+<text x="647" y="131" text-anchor="middle" class="hFile">llm/models/route.ts</text>
+<rect x="742" y="56" width="166" height="82" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+<text x="825" y="75" text-anchor="middle" class="hTitle">Server helpers</text>
+<text x="825" y="92" text-anchor="middle" class="hFile">src/lib/server/</text>
+<text x="825" y="105" text-anchor="middle" class="hFile">request-guard.ts</text>
+<text x="825" y="118" text-anchor="middle" class="hFile">config-store.ts</text>
+<rect x="920" y="56" width="166" height="82" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+<text x="1003" y="75" text-anchor="middle" class="hTitle">LLM adapters</text>
+<text x="1003" y="92" text-anchor="middle" class="hFile">src/lib/server/llm/</text>
+<text x="1003" y="105" text-anchor="middle" class="hFile">index.ts</text>
+<text x="1003" y="118" text-anchor="middle" class="hFile">anthropic.ts</text>
+<text x="1003" y="131" text-anchor="middle" class="hFile">openai.ts</text>
+<rect x="1098" y="56" width="166" height="82" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.4"/>
+<text x="1181" y="75" text-anchor="middle" class="hTitle">MCP client</text>
+<text x="1181" y="92" text-anchor="middle" class="hFile">src/lib/server/</text>
+<text x="1181" y="105" text-anchor="middle" class="hFile">mcp.ts</text>
+<rect x="1276" y="56" width="166" height="82" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.4"/>
+<text x="1359" y="75" text-anchor="middle" class="hTitle">MCP servers</text>
+<text x="1359" y="92" text-anchor="middle" class="hFile">stdio process,</text>
+<text x="1359" y="105" text-anchor="middle" class="hFile">HTTP or SSE endpoint</text>
+<rect x="1454" y="56" width="166" height="82" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.4"/>
+<text x="1537" y="75" text-anchor="middle" class="hTitle">LLM provider API</text>
+<text x="1537" y="92" text-anchor="middle" class="hFile">Anthropic, OpenAI,</text>
+<text x="1537" y="105" text-anchor="middle" class="hFile">OpenRouter, Ollama, …</text>
+<rect x="345" y="2143" width="1248" height="243" rx="8" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="7 4"/>
+<rect x="345" y="2143" width="136.8" height="20" rx="6" fill="#e2e8f0"/>
+<text x="354" y="2157" class="frame">for each tool call</text>
+<rect x="331" y="1874" width="1276" height="558" rx="8" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="7 4"/>
+<rect x="331" y="1874" width="308.4" height="20" rx="6" fill="#e2e8f0"/>
+<text x="340" y="1888" class="frame">loop · at most 6 turns (MAX_TOOL_CALL_LOOPS)</text>
+<text x="20" y="196" class="phase">0 · On page load (before you type)</text>
+<line x1="291" y1="226" x2="645" y2="226" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="291" cy="226" r="2.6" fill="#1e293b"/>
+<text x="301" y="220" class="lbl halo">GET /api/config → app/api/config/route.ts</text>
+<text x="301" y="241" class="sub halo">readConfig() reads mcp-client.config.json: saved models + MCP servers</text>
+<line x1="291" y1="272" x2="645" y2="272" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="291" cy="272" r="2.6" fill="#1e293b"/>
+<text x="301" y="266" class="lbl halo">GET /api/llm/models → app/api/llm/models/route.ts</text>
+<text x="301" y="287" class="sub halo">listModels() per provider connection → the composer's model dropdown</text>
+<rect x="135.1" y="304" width="311.8" height="57" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+<text x="146.1" y="322" class="note" xml:space="preserve">Picked model = { configId, model }</text>
+<text x="146.1" y="337" class="note" xml:space="preserve">from localStorage 'mcp-client.selected-model',</text>
+<text x="146.1" y="352" class="note" xml:space="preserve">else the default saved config</text>
+<text x="20" y="401" class="phase">1 · You type and press Enter</text>
+<line x1="113" y1="431" x2="289" y2="431" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="113" cy="431" r="2.6" fill="#1e293b"/>
+<text x="123" y="425" class="lbl halo">Enter in &lt;Textarea&gt; (or the Send button)</text>
+<text x="123" y="446" class="sub halo">onKeyDown → sendMessage()</text>
+<line x1="291" y1="477" x2="467" y2="477" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="291" cy="477" r="2.6" fill="#1e293b"/>
+<text x="301" y="471" class="lbl halo">parseCommand(input)</text>
+<text x="301" y="492" class="sub halo">chat-commands.ts</text>
+<line x1="469" y1="523" x2="293" y2="523" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="469" cy="523" r="2.6" fill="#64748b"/>
+<text x="301" y="517" class="lbl halo">a single “/word” → command, else null</text>
+<rect x="135.1" y="541" width="311.8" height="72" rx="7" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.2"/>
+<text x="146.1" y="559" class="note" xml:space="preserve">If it's a command (/mcp, /models, /help):</text>
+<text x="146.1" y="574" class="note" xml:space="preserve">runCommand() → &lt;CommandResultCard&gt;</text>
+<text x="146.1" y="589" class="note" xml:space="preserve">(command-result-card.tsx). Shown locally only;</text>
+<text x="146.1" y="604" class="note" xml:space="preserve">nothing is sent or saved. The flow ends here.</text>
+<text x="20" y="653" class="phase">2 · The browser saves your message and sends the request</text>
+<line x1="291" y1="683" x2="467" y2="683" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="291" cy="683" r="2.6" fill="#1e293b"/>
+<text x="301" y="677" class="lbl halo">createConversation(msg)  or  appendMessage(chatId, msg)</text>
+<text x="301" y="698" class="sub halo">chat-store.ts</text>
+<rect x="332" y="715" width="274" height="42" rx="7" fill="#ecfdf5" stroke="#34d399" stroke-width="1.2"/>
+<text x="343" y="733" class="note" xml:space="preserve">localStorage 'mcp-client.chats.v1'</text>
+<text x="343" y="748" class="note" xml:space="preserve">→ useConversations() re-renders the chat</text>
+<rect x="157.15" y="769" width="267.7" height="42" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+<text x="168.15" y="787" class="note" xml:space="preserve">setPendingIds(+chatId) → &lt;PendingReply&gt;</text>
+<text x="168.15" y="802" class="note" xml:space="preserve">(pending-reply.tsx) shows “Thinking…”</text>
+<line x1="291" y1="837" x2="645" y2="837" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="291" cy="837" r="2.6" fill="#1e293b"/>
+<text x="301" y="831" class="lbl halo">fetch POST /api/chat</text>
+<text x="301" y="852" class="sub halo">{ messages (error notices removed), modelId: configId, model }</text>
+<text x="20" y="897" class="phase">3 · The server checks the request and prepares</text>
+<line x1="647" y1="927" x2="823" y2="927" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="927" r="2.6" fill="#1e293b"/>
+<text x="657" y="921" class="lbl halo">rejectCrossOrigin() · readJsonBody()</text>
+<text x="657" y="942" class="sub halo">request-guard.ts: same-origin only, 256 KB body cap</text>
+<rect x="503.70000000000005" y="959" width="286.59999999999997" height="42" rx="7" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="514.7" y="977" class="note" xml:space="preserve">coerceMessages() · MODEL_ID_PATTERN check</text>
+<text x="514.7" y="992" class="note" xml:space="preserve">bad request → JSON { error } with HTTP 4xx</text>
+<line x1="647" y1="1027" x2="823" y2="1027" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="1027" r="2.6" fill="#1e293b"/>
+<text x="657" y="1021" class="lbl halo">readConfig()</text>
+<text x="657" y="1042" class="sub halo">config-store.ts</text>
+<line x1="825" y1="1073" x2="649" y2="1073" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="825" cy="1073" r="2.6" fill="#64748b"/>
+<text x="657" y="1067" class="lbl halo">models + servers (mcp-client.config.json)</text>
+<rect x="487.95000000000005" y="1091" width="318.09999999999997" height="57" rx="7" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="498.95000000000005" y="1109" class="note" xml:space="preserve">saved = config with id = modelId (else default)</text>
+<text x="498.95000000000005" y="1124" class="note" xml:space="preserve">model = { ...saved, model: picked ID }</text>
+<text x="498.95000000000005" y="1139" class="note" xml:space="preserve">enabledServers = servers where enabled</text>
+<line x1="647" y1="1174" x2="293" y2="1174" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="647" cy="1174" r="2.6" fill="#64748b"/>
+<text x="301" y="1168" class="lbl halo">HTTP 200 · application/x-ndjson stream opens</text>
+<text x="301" y="1189" class="sub halo">new ReadableStream → runChat() runs inside it</text>
+<line x1="291" y1="1220" x2="467" y2="1220" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="291" cy="1220" r="2.6" fill="#1e293b"/>
+<text x="301" y="1214" class="lbl halo">readNdjson(response.body, onEvent)</text>
+<text x="301" y="1235" class="sub halo">ndjson.ts: one JSON event per line, as it arrives</text>
+<rect x="141.4" y="1252" width="299.2" height="42" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+<text x="152.4" y="1270" class="note" xml:space="preserve">each event → setProgressById() →</text>
+<text x="152.4" y="1285" class="note" xml:space="preserve">&lt;PendingReply&gt; re-renders status + tool list</text>
+<line x1="647" y1="1320" x2="1001" y2="1320" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="1320" r="2.6" fill="#1e293b"/>
+<text x="657" y="1314" class="lbl halo">createAdapter(model)</text>
+<text x="657" y="1335" class="sub halo">llm/index.ts</text>
+<rect x="891.2" y="1352" width="223.6" height="117" rx="7" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="902.2" y="1370" class="note" xml:space="preserve">getProvider() · resolveBaseUrl()</text>
+<text x="902.2" y="1385" class="note" xml:space="preserve">  (src/lib/llm/providers.ts)</text>
+<text x="902.2" y="1400" class="note" xml:space="preserve">resolveApiKey(): process.env</text>
+<text x="902.2" y="1415" class="note" xml:space="preserve">  (values from .env.local)</text>
+<text x="902.2" y="1430" class="note" xml:space="preserve">protocol 'anthropic' →</text>
+<text x="902.2" y="1445" class="note" xml:space="preserve">  createAnthropicAdapter()</text>
+<text x="902.2" y="1460" class="note" xml:space="preserve">else → createOpenAiAdapter()</text>
+<line x1="647" y1="1495" x2="293" y2="1495" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="2 3" marker-end="url(#ah-event)"/>
+<circle cx="647" cy="1495" r="2.6" fill="#0d9488"/>
+<text x="301" y="1489" class="lbl halo">event: connecting { serverCount }</text>
+<line x1="647" y1="1527" x2="1179" y2="1527" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="1527" r="2.6" fill="#1e293b"/>
+<text x="657" y="1521" class="lbl halo">openMcpClients(enabledServers)</text>
+<rect x="1053.45" y="1545" width="255.1" height="117" rx="7" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="1064.45" y="1563" class="note" xml:space="preserve">per server, by transport:</text>
+<text x="1064.45" y="1578" class="note" xml:space="preserve">stdio → StdioClientTransport</text>
+<text x="1064.45" y="1593" class="note" xml:space="preserve">  (spawns the command; env =</text>
+<text x="1064.45" y="1608" class="note" xml:space="preserve">  process.env + envJson)</text>
+<text x="1064.45" y="1623" class="note" xml:space="preserve">http → StreamableHTTPClientTransport</text>
+<text x="1064.45" y="1638" class="note" xml:space="preserve">sse  → SSEClientTransport</text>
+<text x="1064.45" y="1653" class="note" xml:space="preserve">Authorization = env[authHeaderEnvVar]</text>
+<line x1="1181" y1="1688" x2="1357" y2="1688" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="1181" cy="1688" r="2.6" fill="#1e293b"/>
+<text x="1191" y="1682" class="lbl halo">client.connect() · listTools()</text>
+<line x1="1359" y1="1720" x2="1183" y2="1720" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="1359" cy="1720" r="2.6" fill="#64748b"/>
+<text x="1191" y="1714" class="lbl halo">tool names, descriptions, input schemas</text>
+<line x1="1181" y1="1752" x2="649" y2="1752" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="1181" cy="1752" r="2.6" fill="#64748b"/>
+<text x="657" y="1746" class="lbl halo">toolBindings (wireName = sanitizeToolName(…)) + closeAll()</text>
+<line x1="647" y1="1784" x2="1001" y2="1784" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="1784" r="2.6" fill="#1e293b"/>
+<text x="657" y="1778" class="lbl halo">adapter.start({ system, messages, tools, signal })</text>
+<line x1="1003" y1="1816" x2="649" y2="1816" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="1003" cy="1816" r="2.6" fill="#64748b"/>
+<text x="657" y="1810" class="lbl halo">LlmSession (keeps the provider's native history)</text>
+<text x="20" y="1862" class="phase">4 · The agent loop: the model thinks and calls MCP tools</text>
+<line x1="647" y1="1918" x2="293" y2="1918" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="2 3" marker-end="url(#ah-event)"/>
+<circle cx="647" cy="1918" r="2.6" fill="#0d9488"/>
+<text x="301" y="1912" class="lbl halo">event: thinking { step }</text>
+<line x1="647" y1="1950" x2="1001" y2="1950" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="1950" r="2.6" fill="#1e293b"/>
+<text x="657" y="1944" class="lbl halo">session.next()</text>
+<line x1="1003" y1="1982" x2="1535" y2="1982" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="1003" cy="1982" r="2.6" fill="#1e293b"/>
+<text x="1013" y="1976" class="lbl halo">anthropic.ts: client.beta.messages.stream(…).finalMessage()</text>
+<text x="1013" y="1997" class="sub halo">openai.ts: POST {baseUrl}/chat/completions (Azure: /openai/deployments/…)</text>
+<line x1="1537" y1="2028" x2="1005" y2="2028" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="1537" cy="2028" r="2.6" fill="#64748b"/>
+<text x="1013" y="2022" class="lbl halo">assistant turn: text and/or tool calls</text>
+<line x1="1003" y1="2060" x2="649" y2="2060" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="1003" cy="2060" r="2.6" fill="#64748b"/>
+<text x="657" y="2054" class="lbl halo">TurnResult { text, toolCalls, stop }</text>
+<rect x="494.25" y="2078" width="305.5" height="57" rx="7" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="505.25" y="2096" class="note" xml:space="preserve">stop = done / refusal → leave loop with text</text>
+<text x="505.25" y="2111" class="note" xml:space="preserve">stop = length → text + “hit token limit” note</text>
+<text x="505.25" y="2126" class="note" xml:space="preserve">stop = tool_use → run each tool call ↓</text>
+<line x1="647" y1="2187" x2="293" y2="2187" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="2 3" marker-end="url(#ah-event)"/>
+<circle cx="647" cy="2187" r="2.6" fill="#0d9488"/>
+<text x="301" y="2181" class="lbl halo">event: tool_start { id, server, tool }</text>
+<line x1="647" y1="2219" x2="1357" y2="2219" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="2219" r="2.6" fill="#1e293b"/>
+<text x="657" y="2213" class="lbl halo">binding.client.callTool({ name, arguments }, { timeout })</text>
+<text x="657" y="2234" class="sub halo">the MCP SDK Client created by openMcpClients()</text>
+<line x1="1359" y1="2265" x2="649" y2="2265" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="1359" cy="2265" r="2.6" fill="#64748b"/>
+<text x="657" y="2259" class="lbl halo">tool result (content, isError)</text>
+<rect x="491.1" y="2283" width="311.8" height="57" rx="7" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="502.1" y="2301" class="note" xml:space="preserve">robots.txt block? retry with ignore flag</text>
+<text x="502.1" y="2316" class="note" xml:space="preserve">stringifyToolResult() · isToolError() (mcp.ts)</text>
+<text x="502.1" y="2331" class="note" xml:space="preserve">a thrown error becomes an error result</text>
+<line x1="647" y1="2366" x2="293" y2="2366" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="2 3" marker-end="url(#ah-event)"/>
+<circle cx="647" cy="2366" r="2.6" fill="#0d9488"/>
+<text x="301" y="2360" class="lbl halo">event: tool_end { id, ok, ms }</text>
+<line x1="647" y1="2412" x2="1001" y2="2412" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="647" cy="2412" r="2.6" fill="#1e293b"/>
+<text x="657" y="2406" class="lbl halo">session.addToolResults(results) → next turn</text>
+<text x="20" y="2472" class="phase">5 · The answer appears in the chat</text>
+<rect x="513.15" y="2488" width="267.7" height="42" rx="7" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.2"/>
+<text x="524.15" y="2506" class="note" xml:space="preserve">finally: closeAll() (mcp.ts)</text>
+<text x="524.15" y="2521" class="note" xml:space="preserve">closes MCP clients, stops stdio servers</text>
+<line x1="647" y1="2556" x2="293" y2="2556" stroke="#0d9488" stroke-width="1.6" stroke-dasharray="2 3" marker-end="url(#ah-event)"/>
+<circle cx="647" cy="2556" r="2.6" fill="#0d9488"/>
+<text x="301" y="2550" class="lbl halo">event: done { content }  (or error { error }); stream closes</text>
+<line x1="291" y1="2588" x2="467" y2="2588" stroke="#1e293b" stroke-width="1.6"  marker-end="url(#ah-call)"/>
+<circle cx="291" cy="2588" r="2.6" fill="#1e293b"/>
+<text x="301" y="2582" class="lbl halo">reply() → appendMessage(chatId, assistant message)</text>
+<text x="301" y="2603" class="sub halo">chat-store.ts</text>
+<rect x="350.9" y="2620" width="236.2" height="42" rx="7" fill="#ecfdf5" stroke="#34d399" stroke-width="1.2"/>
+<text x="361.9" y="2638" class="note" xml:space="preserve">localStorage 'mcp-client.chats.v1'</text>
+<text x="361.9" y="2653" class="note" xml:space="preserve">→ useConversations() re-renders</text>
+<rect x="116.20000000000002" y="2674" width="349.59999999999997" height="57" rx="7" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.2"/>
+<text x="127.20000000000002" y="2692" class="note" xml:space="preserve">pending + progress cleared → &lt;PendingReply&gt; unmounts</text>
+<text x="127.20000000000002" y="2707" class="note" xml:space="preserve">reply bubble rendered with &lt;CopyButton&gt;</text>
+<text x="127.20000000000002" y="2722" class="note" xml:space="preserve">(copy-button.tsx)</text>
+<line x1="291" y1="2757" x2="115" y2="2757" stroke="#64748b" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ah-return)"/>
+<circle cx="291" cy="2757" r="2.6" fill="#64748b"/>
+<text x="123" y="2751" class="lbl halo">you read the answer</text>
+</svg>
