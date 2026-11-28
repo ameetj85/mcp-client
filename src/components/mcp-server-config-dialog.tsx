@@ -50,6 +50,7 @@ type McpServerConfigDialogProps = {
   closeServerFormDialog: () => void;
   updateServer: () => void;
   addServer: () => void;
+  serverFormError: string;
   isDeleteServerDialogOpen: boolean;
   handleDeleteServerDialogOpenChange: (open: boolean) => void;
   cancelDeleteServer: () => void;
@@ -79,6 +80,7 @@ export function McpServerConfigDialog({
   closeServerFormDialog,
   updateServer,
   addServer,
+  serverFormError,
   isDeleteServerDialogOpen,
   handleDeleteServerDialogOpenChange,
   cancelDeleteServer,
@@ -96,7 +98,7 @@ export function McpServerConfigDialog({
           </DialogHeader>
 
           <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-600">{servers.length} configured</p>
+            <p className="text-sm text-muted-foreground">{servers.length} configured</p>
             <Button className="gap-2" onClick={openCreateServerDialog}>
               <ServerCog className="h-4 w-4" />
               Add MCP Server
@@ -105,18 +107,18 @@ export function McpServerConfigDialog({
 
           <div className="grid gap-3">
             {servers.length === 0 ? (
-              <Card className="border-dashed border-slate-300">
-                <CardContent className="p-6 text-center text-sm text-slate-600">
+              <Card className="border-dashed border-border">
+                <CardContent className="p-6 text-center text-sm text-muted-foreground">
                   No MCP servers configured yet. Use Add MCP Server to create one.
                 </CardContent>
               </Card>
             ) : (
               servers.map((server) => (
-                <Card key={server.id} className="border-slate-200">
+                <Card key={server.id} className="border-border">
                   <CardContent className="flex items-center justify-between gap-3 p-3">
                     <div className="space-y-1">
-                      <p className="text-sm font-semibold text-slate-900">{server.name}</p>
-                      <p className="text-xs text-slate-600">
+                      <p className="text-sm font-semibold text-foreground">{server.name}</p>
+                      <p className="text-xs text-muted-foreground">
                         {server.transport} • {server.transport === "stdio" ? server.command : server.endpoint}
                       </p>
                     </div>
@@ -138,7 +140,7 @@ export function McpServerConfigDialog({
                       <Button
                         variant="outline"
                         size="sm"
-                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                        className="text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-300"
                         onClick={() => requestDeleteServer(server.id)}
                       >
                         Delete
@@ -172,9 +174,9 @@ export function McpServerConfigDialog({
             </Button>
 
             {showMcpJsonImport && (
-              <div className="grid gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <p className="text-xs text-slate-500">
-                  Paste a <code className="rounded bg-slate-200 px-1 py-0.5">mcpServers</code> JSON snippet from{" "}
+              <div className="grid gap-2 rounded-lg border border-border bg-muted/50 p-3">
+                <p className="text-xs text-muted-foreground">
+                  Paste a <code className="rounded bg-muted px-1 py-0.5">mcpServers</code> JSON snippet from{" "}
                   <a href="https://mcpservers.org" target="_blank" rel="noopener noreferrer" className="underline">mcpservers.org</a>{" "}
                   or any Cursor / Claude Desktop config and click Import to populate this form.
                 </p>
@@ -185,7 +187,7 @@ export function McpServerConfigDialog({
                   placeholder={'{\n  "mcpServers": {\n    "airbnb": {\n      "command": "npx",\n      "args": ["-y", "@openbnb/mcp-server-airbnb"]\n    }\n  }\n}'}
                 />
                 {mcpJsonImportError && (
-                  <p className="text-xs text-red-600">{mcpJsonImportError}</p>
+                  <p className="text-xs text-red-600 dark:text-red-400">{mcpJsonImportError}</p>
                 )}
                 <Button size="sm" onClick={parseMcpJson} disabled={!mcpJsonImport.trim()}>
                   Import
@@ -304,6 +306,8 @@ export function McpServerConfigDialog({
               </div>
             </div>
           </div>
+
+          {serverFormError && <p className="text-sm text-red-600 dark:text-red-400">{serverFormError}</p>}
 
           <DialogFooter className="gap-2">
             <Button variant="outline" onClick={closeServerFormDialog}>Cancel</Button>

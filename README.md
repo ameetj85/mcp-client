@@ -2,49 +2,52 @@
 
 This project is a Next.js chat client with:
 
-- A single main chat page
-- LLM configuration for multiple models, with a default model selection
+- A single main chat page with a sidebar of saved chats (stored in browser localStorage)
+- Light / Dark / System theme
+- Support for **Anthropic Claude** (official SDK) and **any OpenAI-compatible LLM**: OpenAI, Azure OpenAI, OpenRouter, Gemini, Groq, Mistral, DeepSeek, xAI, Together, Ollama, LM Studio, vLLM, …
+- Preset-driven LLM setup: pick a provider and the base URL and env var name are filled in; **Test & load models** checks the connection and lists the models available to your key
 - MCP server configuration for stdio, SSE, and HTTP transports
-- Real backend chat calls through [src/app/api/chat/route.ts](src/app/api/chat/route.ts)
-- Local persistence of model and server configs in browser local storage
-- Server-only secret handling using environment variables
+- Server-side config file (`mcp-client.config.json`, gitignored); API keys stay in environment variables
 
 ## Security Note
 
 If any API key was previously committed in this repository, rotate it immediately in your provider console.
 
-## Secrets (Server-Side Only)
-
-Do not enter raw keys in the UI. In the UI, provide the environment variable name only.
-
-Examples:
-
-- Model API key env var: OPENAI_API_KEY
-- MCP auth header env var: MCP_SERVER_AUTH_HEADER
-
-Create a local env file:
+Config writes can start local processes (stdio MCP servers), so keep the server bound to localhost unless you add authentication:
 
 ```bash
-cp .env.example .env.local
+npx next dev -H 127.0.0.1
 ```
 
-Then populate values in .env.local.
+## Secrets (Server-Side Only)
+
+Do not enter raw keys in the UI. In the UI, provide the environment variable **name** only. The setup dialog shows whether that variable is set on the server.
+
+Create `.env.local` in the project root:
+
+```env
+ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-...
+MCP_SERVER_AUTH_HEADER=Bearer ...
+```
+
+Env var names must be upper case and end in `_API_KEY`, `_KEY`, `_TOKEN`, `_SECRET`, `_AUTH`, `_AUTH_HEADER` or `_HEADER`. Restart the server after editing `.env.local`.
+
+- **HTTP/SSE MCP servers:** the auth env var's value is sent as-is as the `Authorization` header, so include the scheme (`Bearer ...`).
+- **stdio MCP servers** get the app server's whole environment, so their tokens also belong in `.env.local`. Don't put tokens in a server's Environment JSON field: it is saved in plain text in `mcp-client.config.json`.
+
+See [USER_GUIDE.md](USER_GUIDE.md#connect-the-github-mcp-server) for a worked example (GitHub MCP server).
 
 ## Getting Started
 
-Install dependencies:
-
 ```bash
 npm install
-```
-
-Run development server:
-
-```bash
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. The default model is **Claude Opus 5.5** (`claude-opus-5-5`). Set `ANTHROPIC_API_KEY`, or pick another model under **Configure LLMs**.
+
+Models and MCP servers are saved in `mcp-client.config.json` in the project root (override with `MCP_CLIENT_CONFIG_PATH`). Settings saved by earlier versions in browser localStorage are imported into it automatically on first load. Chat history and the theme choice stay in the browser.
 
 ## Build and Validate
 
@@ -55,60 +58,32 @@ npm run build
 
 ## Implementation Overview
 
-- Chat UI: [src/app/page.tsx](src/app/page.tsx)
-- Chat API route (LLM + MCP tool loop): [src/app/api/chat/route.ts](src/app/api/chat/route.ts)
-- Shared config types: [src/lib/types.ts](src/lib/types.ts)
+- Chat UI: [src/app/page.tsx](src/app/page.tsx), sidebar in [src/components/chat-sidebar.tsx](src/components/chat-sidebar.tsx)
+- Saved chats (localStorage): [src/lib/client/chat-store.ts](src/lib/client/chat-store.ts)
+- Chat API route (tool-use loop): [src/app/api/chat/route.ts](src/app/api/chat/route.ts)
+- Config API: [src/app/api/config/route.ts](src/app/api/config/route.ts), store in [src/lib/server/config-store.ts](src/lib/server/config-store.ts)
+- Provider registry: [src/lib/llm/providers.ts](src/lib/llm/providers.ts)
+- LLM adapters: [src/lib/server/llm/](src/lib/server/llm/) (`anthropic.ts`, `openai.ts`)
+- MCP client helpers: [src/lib/server/mcp.ts](src/lib/server/mcp.ts)
+
+See [TECHNICAL.md](TECHNICAL.md) for details.
 
 ## How MCP Tool Calling Works
 
-1. Enabled servers from UI are sent to the backend route.
-2. Backend connects to each MCP server transport and discovers tools.
-3. Tools are exposed to the model as function tools.
-4. When the model requests a tool call, backend executes it through MCP.
-5. Tool results are fed back to the model until final assistant content is returned.
+1. The browser sends the conversation plus the ID of the selected model.
+2. The backend loads that model and the enabled MCP servers from the config file.
+3. It connects to each MCP server and discovers tools, using each tool's own description.
+4. The provider adapter (Anthropic or OpenAI-compatible) exposes the tools in that provider's native format.
+5. When the model requests a tool call, the backend executes it through MCP (with the server's timeout) and feeds the result back, up to 6 rounds.
 
-## Current Provider Support
+## Adding a Provider
 
-The backend route targets OpenAI-compatible chat completions at:
-
-<baseUrl>/chat/completions
-
-Use providers that support this interface (for example OpenAI-compatible endpoints).
+Any provider that speaks OpenAI Chat Completions only needs a new entry in [src/lib/llm/providers.ts](src/lib/llm/providers.ts). Alternatively, use **Other OpenAI-compatible** in the UI with a custom base URL.
 
 ## Recommended Next Steps
 
-1. Rotate any previously exposed keys immediately
-- The repository history may contain old plaintext keys.
-- Revoke/rotate those keys in your provider console before any further testing.
-
-2. Complete your local server environment setup
-
-```bash
-cp .env.example .env.local
-```
-
-- Set real values in `.env.local` for all env vars used by your model/server configs.
-- Restart `npm run dev` after env changes.
-
-3. Run an end-to-end MCP tool-call test
-- Open the app and configure one default LLM model using `apiKeyEnvVar`.
-- Configure and enable one MCP server.
-- Send a prompt that should trigger a known MCP tool.
-- Confirm that tool calls execute and the final assistant response includes tool-informed output.
-
-4. Verify SSE auth behavior if using SSE transport
-- If your MCP SSE server requires authorization headers, confirm the initial SSE connection succeeds.
-- If it fails, verify the value in the configured `authHeaderEnvVar` and server-side logs.
-
-5. Add stronger provider validation
-- Return clearer errors when a selected provider/endpoint is not OpenAI-compatible.
-- Validate required fields (`model`, `baseUrl`, `apiKeyEnvVar`) before request execution.
-
-6. Improve tool schema fidelity
-- Map MCP `inputSchema` from `listTools()` into OpenAI tool `parameters`.
-- This improves tool argument quality and reduces malformed tool-call payloads.
-
-7. Optional production hardening
-- Add request/response logging with sensitive-field redaction.
-- Add rate limiting and request size limits to `/api/chat`.
-- Add basic integration tests for model calls plus MCP tool-call loop behavior.
+1. Redesign the MCP setup dialog: import/export of multiple servers, key/value editors for args/env/headers, and **Connect & list tools**.
+2. Pool MCP connections across requests instead of spawning stdio servers per message.
+3. Stream responses to the UI.
+4. Make the robots.txt auto-retry an explicit per-server opt-in.
+5. Add integration tests for both adapters and the tool-call loop.

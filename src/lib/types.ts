@@ -1,19 +1,49 @@
+import type { ProviderId } from "@/lib/llm/providers";
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
   modelName: string;
+  /** ISO 8601 timestamp. */
   createdAt: string;
+  /** Error notices are shown in the chat but never sent back to the model. */
+  isError?: boolean;
 };
+
+/** A saved chat (stored in the browser's localStorage). */
+export type Conversation = {
+  id: string;
+  title: string;
+  /** ISO 8601 timestamps. */
+  createdAt: string;
+  updatedAt: string;
+  messages: ChatMessage[];
+};
+
+export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 
 export type LlmConfig = {
   id: string;
   label: string;
-  provider: "openai" | "azure-openai" | "openai-compatible";
+  provider: ProviderId;
+  /** Model ID (or deployment name for Azure OpenAI). */
   model: string;
+  /** Name of the server-side env var holding the API key. Empty = no key (e.g. local Ollama). */
   apiKeyEnvVar: string;
+  /** Empty = the provider preset's default base URL. */
   baseUrl: string;
   isDefault: boolean;
+  /** Azure OpenAI only. */
+  apiVersion?: string;
+  /** Anthropic only: output_config.effort. Empty/undefined = model default. */
+  effort?: EffortLevel | "";
+  /** OpenAI-protocol only. Undefined/null = provider default (omitted from the request). */
+  temperature?: number | null;
+  /** Undefined = adapter default. */
+  maxTokens?: number | null;
+  /** Overrides the built-in system prompt when non-empty. */
+  systemPrompt?: string;
 };
 
 export type McpServerConfig = {
@@ -32,4 +62,17 @@ export type McpServerConfig = {
 export type ChatApiMessage = {
   role: "user" | "assistant";
   content: string;
+};
+
+export type AppConfig = {
+  models: LlmConfig[];
+  servers: McpServerConfig[];
+};
+
+/** Result of POST /api/llm/probe. */
+export type ProbeResult = {
+  ok: boolean;
+  latencyMs: number;
+  models: string[];
+  error?: string;
 };

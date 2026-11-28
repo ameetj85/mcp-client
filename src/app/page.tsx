@@ -4,14 +4,19 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   Menu,
+  PanelLeftOpen,
   SendHorizontal,
   ServerCog,
   SlidersHorizontal,
+  SquarePen,
   User,
 } from "lucide-react";
 
+import { ChatSidebar } from "@/components/chat-sidebar";
 import { LlmConfigDialog } from "@/components/llm-config-dialog";
 import { McpServerConfigDialog } from "@/components/mcp-server-config-dialog";
+import { PendingReply } from "@/components/pending-reply";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -23,126 +28,93 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  appendMessage,
+  createConversation,
+  deleteConversation,
+  useChatSaveError,
+  useConversations,
+} from "@/lib/client/chat-store";
 import type {
+  AppConfig,
   ChatApiMessage,
   ChatMessage,
   LlmConfig,
   McpServerConfig,
 } from "@/lib/types";
 
+type LlmDraft = Omit<LlmConfig, "id" | "isDefault">;
+
+/** Pre-server-config versions stored settings here; read once to migrate them. */
 const MODELS_STORAGE_KEY = "mcp-client.models";
 const SERVERS_STORAGE_KEY = "mcp-client.servers";
 
-const initialModels: LlmConfig[] = [
-  {
-    id: "model-openai",
-    label: "OpenAI Production",
-    provider: "openai",
-    model: "gpt-4.1",
-    apiKeyEnvVar: "OPENAI_API_KEY",
-    baseUrl: "https://api.openai.com/v1",
-    isDefault: true,
-  },
-  {
-    id: "model-openrouter",
-    label: "OpenAI Compatible",
-    provider: "openai-compatible",
-    model: "openai/gpt-4.1-mini",
-    apiKeyEnvVar: "OPENROUTER_API_KEY",
-    baseUrl: "https://openrouter.ai/api/v1",
-    isDefault: false,
-  },
-];
+function readLegacyConfig(): Partial<AppConfig> | null {
+  try {
+    const models = JSON.parse(localStorage.getItem(MODELS_STORAGE_KEY) ?? "null");
+    const servers = JSON.parse(localStorage.getItem(SERVERS_STORAGE_KEY) ?? "null");
+    const patch: Partial<AppConfig> = {};
+    if (Array.isArray(models) && models.length > 0) patch.models = models;
+    if (Array.isArray(servers) && servers.length > 0) patch.servers = servers;
+    return patch.models || patch.servers ? patch : null;
+  } catch {
+    return null;
+  }
+}
 
-const PROVIDER_MODELS: Record<LlmConfig["provider"], string[]> = {
-  openai: [
-    "gpt-4.1",
-    "gpt-4.1-mini",
-    "gpt-4.1-nano",
-    "gpt-4o",
-    "gpt-4o-mini",
-    "o1",
-    "o1-mini",
-    "o3",
-    "o3-mini",
-    "o4-mini",
-  ],
-  "azure-openai": [
-    "gpt-4.1",
-    "gpt-4.1-mini",
-    "gpt-4.1-nano",
-    "gpt-4o",
-    "gpt-4o-mini",
-    "o1",
-    "o1-mini",
-    "o3",
-    "o3-mini",
-    "o4-mini",
-  ],
-  "openai-compatible": [
-    "openai/gpt-4.1",
-    "openai/gpt-4.1-mini",
-    "openai/gpt-4o",
-    "openai/gpt-4o-mini",
-    "anthropic/claude-opus-4-5",
-    "anthropic/claude-sonnet-4-5",
-    "anthropic/claude-3-5-haiku",
-    "google/gemini-2.5-pro",
-    "google/gemini-2.5-flash",
-    "meta-llama/llama-4-maverick",
-    "meta-llama/llama-4-scout",
-  ],
-};
+async function putConfig(patch: Partial<AppConfig>): Promise<{ config: AppConfig } | { error: string }> {
+  try {
+    const response = await fetch("/api/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    const json = (await response.json()) as AppConfig & { error?: string };
+    if (!response.ok) {
+      return { error: json.error ?? "Could not save configuration." };
+    }
+    return { config: json };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not save configuration." };
+  }
+}
 
-const initialServers: McpServerConfig[] = [
-  {
-    id: "server-filesystem",
-    name: "Filesystem Tools",
-    transport: "stdio",
-    command: "npx",
-    args: "@modelcontextprotocol/server-filesystem ./",
-    endpoint: "",
-    authHeaderEnvVar: "",
-    envJson: '{"NODE_ENV":"production"}',
-    timeoutMs: "30000",
-    enabled: true,
-  },
-];
+const NO_MESSAGES: ChatMessage[] = [];
 
-const nowLabel = () =>
-  new Intl.DateTimeFormat("en", {
+/** Message times: "14:05" today, "Mar 3, 14:05" otherwise. Tolerates legacy non-ISO values. */
+function formatMessageTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const sameDay = date.toDateString() === new Date().toDateString();
+  return new Intl.DateTimeFormat(undefined, {
+    ...(sameDay ? {} : { month: "short", day: "numeric" }),
     hour: "2-digit",
     minute: "2-digit",
-  }).format(new Date());
+  }).format(date);
+}
+
+const isMobileViewport = () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches;
 
 export default function Home() {
   const [isHydrated, setIsHydrated] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: crypto.randomUUID(),
-      role: "assistant",
-      content:
-        "MCP client is online. Configure your LLMs and MCP servers using the controls below, then send your first query.",
-      modelName: "system",
-      createdAt: nowLabel(),
-    },
-  ]);
+  const conversations = useConversations();
+  const chatSaveError = useChatSaveError();
+  /** null = a new, not-yet-saved chat. */
+  const [activeId, setActiveId] = useState<string | null>(null);
+  /** Chats with a request in flight. */
+  const [pendingIds, setPendingIds] = useState<ReadonlySet<string>>(() => new Set());
+  /** "auto": shown on desktop, hidden on mobile until opened. */
+  const [sidebarMode, setSidebarMode] = useState<"auto" | "open" | "closed">("auto");
+  const activeConversation = conversations.find((c) => c.id === activeId) ?? null;
+  const messages = activeConversation?.messages ?? NO_MESSAGES;
+  const isActivePending = activeId !== null && pendingIds.has(activeId);
   const [input, setInput] = useState("");
-  const [models, setModels] = useState<LlmConfig[]>(initialModels);
-  const [servers, setServers] = useState<McpServerConfig[]>(initialServers);
+  const [models, setModels] = useState<LlmConfig[]>([]);
+  const [servers, setServers] = useState<McpServerConfig[]>([]);
+  const [configError, setConfigError] = useState("");
+  const [serverFormError, setServerFormError] = useState("");
 
-  const [editingModelId, setEditingModelId] = useState<string | null>(null);
   const [editingServerId, setEditingServerId] = useState<string | null>(null);
-  const [llmUseCustomModel, setLlmUseCustomModel] = useState(false);
-
-  const [llmDraft, setLlmDraft] = useState<Omit<LlmConfig, "id" | "isDefault">>({
-    label: "",
-    provider: "openai",
-    model: "",
-    apiKeyEnvVar: "",
-    baseUrl: "",
-  });
   const [serverDraft, setServerDraft] = useState<Omit<McpServerConfig, "id" | "enabled">>({
     name: "",
     transport: "stdio",
@@ -170,46 +142,62 @@ export default function Home() {
     () => models.find((model) => model.isDefault) ?? models[0],
     [models]
   );
-  const enabledServers = useMemo(() => servers.filter((server) => server.enabled), [servers]);
+  /** PUTs a config patch; on success adopts the normalized config the server returns. */
+  const saveConfig = async (patch: Partial<AppConfig>): Promise<string | null> => {
+    const result = await putConfig(patch);
+    if ("error" in result) {
+      return result.error;
+    }
+    setModels(result.config.models);
+    setServers(result.config.servers);
+    setConfigError("");
+    return null;
+  };
 
   useEffect(() => {
-    try {
-      const modelsRaw = localStorage.getItem(MODELS_STORAGE_KEY);
-      const serversRaw = localStorage.getItem(SERVERS_STORAGE_KEY);
+    let cancelled = false;
 
-      if (modelsRaw) {
-        const parsed = JSON.parse(modelsRaw) as LlmConfig[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setModels(parsed);
+    (async () => {
+      try {
+        const response = await fetch("/api/config");
+        const json = (await response.json()) as AppConfig & { isNew?: boolean; error?: string };
+        if (!response.ok) {
+          throw new Error(json.error ?? "Could not load configuration.");
         }
-      }
+        if (cancelled) return;
 
-      if (serversRaw) {
-        const parsed = JSON.parse(serversRaw) as McpServerConfig[];
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setServers(parsed);
+        // One-time migration: configs used to live in this browser's localStorage.
+        if (json.isNew) {
+          const legacy = readLegacyConfig();
+          if (legacy) {
+            const migrated = await putConfig(legacy);
+            if (cancelled) return;
+            if ("config" in migrated) {
+              localStorage.removeItem(MODELS_STORAGE_KEY);
+              localStorage.removeItem(SERVERS_STORAGE_KEY);
+              setModels(migrated.config.models);
+              setServers(migrated.config.servers);
+              return;
+            }
+            setConfigError(`Could not import settings saved in this browser: ${migrated.error}`);
+          }
         }
+
+        setModels(json.models);
+        setServers(json.servers);
+      } catch (error) {
+        if (!cancelled) {
+          setConfigError(error instanceof Error ? error.message : "Could not load configuration.");
+        }
+      } finally {
+        if (!cancelled) setIsHydrated(true);
       }
-    } finally {
-      setIsHydrated(true);
-    }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
-
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-
-    localStorage.setItem(MODELS_STORAGE_KEY, JSON.stringify(models));
-  }, [isHydrated, models]);
-
-  useEffect(() => {
-    if (!isHydrated) {
-      return;
-    }
-
-    localStorage.setItem(SERVERS_STORAGE_KEY, JSON.stringify(servers));
-  }, [isHydrated, servers]);
 
   useEffect(() => {
     const viewport = scrollRootRef.current?.querySelector<HTMLElement>(
@@ -219,7 +207,7 @@ export default function Home() {
     if (viewport) {
       viewport.scrollTop = viewport.scrollHeight;
     }
-  }, [messages]);
+  }, [messages, isActivePending, activeId]);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -235,135 +223,115 @@ export default function Home() {
 
   const sendMessage = async () => {
     const trimmed = input.trim();
-    if (!trimmed || !defaultModel || isSending) {
+    if (!trimmed || !defaultModel || (activeId !== null && pendingIds.has(activeId))) {
       return;
     }
 
+    const model = defaultModel;
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
       content: trimmed,
-      modelName: defaultModel.label,
-      createdAt: nowLabel(),
+      modelName: model.label,
+      createdAt: new Date().toISOString(),
     };
 
-    const nextMessages = [...messages, userMessage];
-    setMessages(nextMessages);
+    // History for the API: earlier turns of this chat (minus error notices) + the new message.
+    const history = [...messages, userMessage].filter((m) => !m.isError);
+    const apiMessages: ChatApiMessage[] = history.map((m) => ({ role: m.role, content: m.content }));
+
+    // A brand-new chat is saved the moment its first message is sent.
+    let chatId = activeId;
+    if (chatId === null) {
+      chatId = createConversation(userMessage);
+      setActiveId(chatId);
+    } else {
+      appendMessage(chatId, userMessage);
+    }
+    const targetId = chatId;
+
     setInput("");
+    setPendingIds((prev) => new Set(prev).add(targetId));
 
-    const apiMessages: ChatApiMessage[] = nextMessages.map((message) => ({
-      role: message.role,
-      content: message.content,
-    }));
-
-    setIsSending(true);
+    // The reply is written to the chat it was asked in, even if the user has switched chats meanwhile.
+    const reply = (content: string, isError = false) =>
+      appendMessage(targetId, {
+        id: crypto.randomUUID(),
+        role: "assistant",
+        content,
+        modelName: model.label,
+        createdAt: new Date().toISOString(),
+        ...(isError ? { isError: true } : {}),
+      });
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          messages: apiMessages,
-          model: defaultModel,
-          servers: enabledServers,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages: apiMessages, modelId: model.id }),
       });
 
       const payload = (await response.json()) as { content?: string; error?: string };
       if (!response.ok) {
         throw new Error(payload.error ?? "Chat request failed.");
       }
-
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: payload.content ?? "No response content.",
-          modelName: defaultModel.label,
-          createdAt: nowLabel(),
-        },
-      ]);
+      reply(payload.content ?? "No response content.");
     } catch (error) {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content:
-            error instanceof Error
-              ? `Error: ${error.message}`
-              : "Unexpected error while contacting the server.",
-          modelName: defaultModel.label,
-          createdAt: nowLabel(),
-        },
-      ]);
+      reply(
+        error instanceof Error ? `Error: ${error.message}` : "Unexpected error while contacting the server.",
+        true
+      );
     } finally {
-      setIsSending(false);
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(targetId);
+        return next;
+      });
     }
   };
 
-  const resetLlmDraft = () => {
-    setLlmDraft({ label: "", provider: "openai", model: "", apiKeyEnvVar: "", baseUrl: "" });
-    setLlmUseCustomModel(false);
-    setEditingModelId(null);
+  const startNewChat = () => {
+    setActiveId(null);
+    setInput("");
+    if (isMobileViewport()) setSidebarMode("auto");
   };
 
-  const addLlm = () => {
-    if (!llmDraft.label.trim() || !llmDraft.model.trim()) {
-      return;
-    }
-
-    setModels((prev) => [
-      ...prev,
-      {
-        id: crypto.randomUUID(),
-        ...llmDraft,
-        isDefault: prev.length === 0,
-      },
-    ]);
-
-    resetLlmDraft();
+  const selectChat = (id: string) => {
+    setActiveId(id);
+    if (isMobileViewport()) setSidebarMode("auto");
   };
 
-  const startEditLlm = (model: LlmConfig) => {
-    setEditingModelId(model.id);
-    setLlmUseCustomModel(!PROVIDER_MODELS[model.provider].includes(model.model));
-    setLlmDraft({
-      label: model.label,
-      provider: model.provider,
-      model: model.model,
-      apiKeyEnvVar: model.apiKeyEnvVar,
-      baseUrl: model.baseUrl,
+  const removeChat = (id: string) => {
+    deleteConversation(id);
+    if (activeId === id) setActiveId(null);
+  };
+
+  const saveLlm = async (draft: LlmDraft, id: string | null): Promise<string | null> => {
+    const next: LlmConfig[] = id
+      ? models.map((m) => (m.id === id ? { ...m, ...draft } : m))
+      : [...models, { id: crypto.randomUUID(), ...draft, isDefault: models.length === 0 }];
+    return saveConfig({ models: next });
+  };
+
+  const deleteLlm = async (id: string) => {
+    const next = models.filter((m) => m.id !== id);
+    const error = await saveConfig({ models: next });
+    if (error) setConfigError(error);
+  };
+
+  const setDefaultModel = async (id: string) => {
+    const error = await saveConfig({
+      models: models.map((model) => ({ ...model, isDefault: model.id === id })),
     });
+    if (error) setConfigError(error);
   };
 
-  const updateLlm = () => {
-    if (!editingModelId || !llmDraft.label.trim() || !llmDraft.model.trim()) {
-      return;
-    }
-    setModels((prev) => prev.map((m) => (m.id === editingModelId ? { ...m, ...llmDraft } : m)));
-    resetLlmDraft();
-  };
-
-  const deleteLlm = (id: string) => {
-    setModels((prev) => {
-      const next = prev.filter((m) => m.id !== id);
-      const wasDefault = prev.find((m) => m.id === id)?.isDefault ?? false;
-      if (wasDefault && next.length > 0) {
-        return next.map((m, i) => ({ ...m, isDefault: i === 0 }));
-      }
-      return next;
-    });
-    if (editingModelId === id) {
-      resetLlmDraft();
-    }
-  };
-
-  const setDefaultModel = (id: string) => {
-    setModels((prev) => prev.map((model) => ({ ...model, isDefault: model.id === id })));
+  /** Saves the server list; on failure the error is shown and the form stays open. */
+  const commitServers = async (next: McpServerConfig[]): Promise<boolean> => {
+    const error = await saveConfig({ servers: next });
+    setServerFormError(error ?? "");
+    if (error) setConfigError(error);
+    return !error;
   };
 
   const parseMcpJson = () => {
@@ -450,7 +418,7 @@ export default function Home() {
     setShowMcpJsonImport(false);
   };
 
-  const addServer = () => {
+  const addServer = async () => {
     if (!serverDraft.name.trim()) {
       return;
     }
@@ -463,14 +431,17 @@ export default function Home() {
       return;
     }
 
-    setServers((prev) => [
-      ...prev,
+    const saved = await commitServers([
+      ...servers,
       {
         id: crypto.randomUUID(),
         ...serverDraft,
         enabled: true,
       },
     ]);
+    if (!saved) {
+      return;
+    }
 
     setIsServerFormDialogOpen(false);
     resetServerDraft();
@@ -508,10 +479,11 @@ export default function Home() {
     setMcpJsonImport("");
     setMcpJsonImportError("");
     setShowMcpJsonImport(false);
+    setServerFormError("");
     setIsServerFormDialogOpen(true);
   };
 
-  const updateServer = () => {
+  const updateServer = async () => {
     if (!editingServerId || !serverDraft.name.trim()) {
       return;
     }
@@ -524,8 +496,8 @@ export default function Home() {
       return;
     }
 
-    setServers((prev) =>
-      prev.map((server) =>
+    const saved = await commitServers(
+      servers.map((server) =>
         server.id === editingServerId
           ? {
               ...server,
@@ -534,6 +506,9 @@ export default function Home() {
           : server
       )
     );
+    if (!saved) {
+      return;
+    }
 
     setIsServerFormDialogOpen(false);
     resetServerDraft();
@@ -544,6 +519,7 @@ export default function Home() {
 
   const openCreateServerDialog = () => {
     resetServerDraft();
+    setServerFormError("");
     setMcpJsonImport("");
     setMcpJsonImportError("");
     setShowMcpJsonImport(false);
@@ -552,6 +528,7 @@ export default function Home() {
 
   const closeServerFormDialog = () => {
     setIsServerFormDialogOpen(false);
+    setServerFormError("");
     resetServerDraft();
     setMcpJsonImport("");
     setMcpJsonImportError("");
@@ -563,12 +540,12 @@ export default function Home() {
     setIsDeleteServerDialogOpen(true);
   };
 
-  const confirmDeleteServer = () => {
+  const confirmDeleteServer = async () => {
     if (!pendingDeleteServerId) {
       return;
     }
 
-    setServers((prev) => prev.filter((server) => server.id !== pendingDeleteServerId));
+    await commitServers(servers.filter((server) => server.id !== pendingDeleteServerId));
     if (editingServerId === pendingDeleteServerId) {
       resetServerDraft();
     }
@@ -598,28 +575,79 @@ export default function Home() {
   };
 
   const toggleServer = (id: string) => {
-    setServers((prev) =>
-      prev.map((server) =>
+    void commitServers(
+      servers.map((server) =>
         server.id === id ? { ...server, enabled: !server.enabled } : server
       )
     );
   };
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-[radial-gradient(circle_at_20%_20%,#fce7f3_0%,transparent_38%),radial-gradient(circle_at_80%_0%,#dbeafe_0%,transparent_36%),linear-gradient(160deg,#f8fafc_0%,#fefce8_48%,#eef2ff_100%)] px-3 py-4 md:px-8 md:py-8">
-      <div className="mx-auto flex h-[calc(100vh-2rem)] max-w-5xl flex-col rounded-2xl border border-slate-300/70 bg-white/80 p-3 shadow-2xl shadow-slate-200/80 backdrop-blur md:h-[calc(100vh-4rem)] md:p-5">
-        <Card className="flex min-h-0 flex-1 border-0 bg-transparent shadow-none">
+    <main className="relative min-h-screen overflow-hidden bg-[radial-gradient(circle_at_20%_20%,#fce7f3_0%,transparent_38%),radial-gradient(circle_at_80%_0%,#dbeafe_0%,transparent_36%),linear-gradient(160deg,#f8fafc_0%,#fefce8_48%,#eef2ff_100%)] dark:bg-[radial-gradient(circle_at_20%_20%,#4a044e66_0%,transparent_38%),radial-gradient(circle_at_80%_0%,#1e3a8a66_0%,transparent_36%),linear-gradient(160deg,#020617_0%,#0b1120_48%,#1e1b4b_100%)] px-3 py-4 md:px-8 md:py-8">
+      <div className="relative mx-auto flex h-[calc(100vh-2rem)] max-w-7xl gap-4 overflow-hidden rounded-2xl border border-border/70 bg-card/80 p-3 shadow-2xl shadow-slate-200/80 dark:shadow-black/40 backdrop-blur md:h-[calc(100vh-4rem)] md:p-5">
+        {sidebarMode !== "closed" && (
+          <>
+            {/* Mobile: the opened list overlays the chat; tap outside to close. */}
+            {sidebarMode === "open" && (
+              <button
+                type="button"
+                aria-label="Close chat list"
+                className="absolute inset-0 z-30 bg-black/30 md:hidden"
+                onClick={() => setSidebarMode("auto")}
+              />
+            )}
+            <ChatSidebar
+              conversations={conversations}
+              activeId={activeId}
+              pendingIds={pendingIds}
+              onSelect={selectChat}
+              onNewChat={startNewChat}
+              onDelete={removeChat}
+              onCollapse={() => setSidebarMode("closed")}
+              className={`${sidebarMode === "auto" ? "hidden md:flex" : ""} absolute inset-y-0 left-0 z-40 w-72 border-r border-border bg-card p-3 md:static md:z-auto md:w-64 md:shrink-0 md:bg-transparent md:p-0 md:pr-4`}
+            />
+          </>
+        )}
+        <Card className="flex min-h-0 min-w-0 flex-1 border-0 bg-transparent shadow-none">
           <CardHeader className="py-2 pb-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-baseline gap-3">
-                <CardTitle className="text-lg font-heading tracking-tight text-slate-900">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                {sidebarMode !== "open" && (
+                  <div className={`flex items-center ${sidebarMode === "auto" ? "md:hidden" : ""}`}>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={() => setSidebarMode("open")}
+                      aria-label="Show chat list"
+                      title="Show chat list"
+                    >
+                      <PanelLeftOpen className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      onClick={startNewChat}
+                      aria-label="New chat"
+                      title="New chat"
+                    >
+                      <SquarePen className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
+              <div className="flex min-w-0 items-baseline gap-3">
+                <CardTitle className="text-lg font-heading tracking-tight text-foreground">
                   Claudette - MCP Chat Client
                 </CardTitle>
-                <CardDescription className="text-xs text-slate-500">
-                  {defaultModel?.label ?? "none"}{defaultModel ? ` · ${defaultModel.model}` : ""}
+                <CardDescription className="truncate text-xs text-muted-foreground">
+                  {activeConversation ? `${activeConversation.title} · ` : ""}
+                  {defaultModel?.label ?? "no model"}
                 </CardDescription>
               </div>
-              <div className="relative" ref={menuRef}>
+              </div>
+              <div className="relative flex shrink-0 items-center gap-2" ref={menuRef}>
+                <ThemeToggle />
                 <Button
                   variant="ghost"
                   size="icon"
@@ -630,20 +658,20 @@ export default function Home() {
                   <Menu className="h-4 w-4" />
                 </Button>
                 {isMenuOpen && (
-                  <div className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+                  <div className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-xl border border-border bg-card shadow-lg">
                     <button
-                      className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                      className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground/80 hover:bg-muted"
                       onClick={() => { setIsLlmDialogOpen(true); setIsMenuOpen(false); }}
                     >
-                      <SlidersHorizontal className="h-4 w-4 text-slate-400" />
+                      <SlidersHorizontal className="h-4 w-4 text-muted-foreground/70" />
                       Configure LLMs
                     </button>
                     <Separator />
                     <button
-                      className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+                      className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground/80 hover:bg-muted"
                       onClick={() => { setIsMcpDialogOpen(true); setIsMenuOpen(false); }}
                     >
-                      <ServerCog className="h-4 w-4 text-slate-400" />
+                      <ServerCog className="h-4 w-4 text-muted-foreground/70" />
                       Define MCP Servers
                     </button>
                   </div>
@@ -652,8 +680,40 @@ export default function Home() {
             </div>
           </CardHeader>
           <CardContent className="flex min-h-0 flex-1 flex-col gap-2 pt-0">
-            <ScrollArea ref={scrollRootRef} className="min-h-0 flex-1 rounded-xl border border-slate-200 bg-white/70 p-4">
+            {configError && (
+              <div className="flex items-start justify-between gap-3 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-800 dark:text-red-200">
+                <span>{configError}</span>
+                <button className="shrink-0 text-xs underline" onClick={() => setConfigError("")}>
+                  Dismiss
+                </button>
+              </div>
+            )}
+            {chatSaveError && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+                {chatSaveError}
+              </div>
+            )}
+            {isHydrated && models.length === 0 && !configError && (
+              <div className="rounded-xl border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+                No models configured.{" "}
+                <button className="underline" onClick={() => setIsLlmDialogOpen(true)}>
+                  Add one
+                </button>{" "}
+                to start chatting.
+              </div>
+            )}
+            <ScrollArea ref={scrollRootRef} className="min-h-0 flex-1 rounded-xl border border-border bg-card/70 p-4">
               <div className="flex min-h-full flex-col justify-end gap-3 pr-2">
+                {messages.length === 0 && !isActivePending && (
+                  <div className="m-auto flex max-w-sm flex-col items-center gap-2 py-10 text-center">
+                    <Bot className="h-8 w-8 text-muted-foreground/70" />
+                    <p className="text-base font-medium text-foreground">Start a new chat</p>
+                    <p className="text-sm text-muted-foreground">
+                      Ask anything below. Chats are saved in this browser automatically; manage them in the list on
+                      the left. Configure models and MCP servers from the menu (☰).
+                    </p>
+                  </div>
+                )}
                 {messages.map((message) => {
                   const isUser = message.role === "user";
 
@@ -662,8 +722,10 @@ export default function Home() {
                       key={message.id}
                       className={`max-w-[92%] rounded-2xl border px-3 py-2 text-sm md:max-w-[80%] ${
                         isUser
-                          ? "ml-auto border-blue-200 bg-blue-50 text-blue-950"
-                          : "mr-auto border-slate-200 bg-slate-50 text-slate-900"
+                          ? "ml-auto border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-950/50 text-blue-950 dark:text-blue-100"
+                          : message.isError
+                            ? "mr-auto border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200"
+                            : "mr-auto border-border bg-muted/50 text-foreground"
                       }`}
                     >
                       <div className="mb-2 flex items-center gap-2 text-xs uppercase tracking-wide opacity-70">
@@ -672,33 +734,25 @@ export default function Home() {
                         <span>•</span>
                         <span>{message.modelName}</span>
                         <span>•</span>
-                        <span>{message.createdAt}</span>
+                        <span>{formatMessageTime(message.createdAt)}</span>
                       </div>
                       <p className="whitespace-pre-wrap leading-6">{message.content}</p>
                     </div>
                   );
                 })}
+                {isActivePending && <PendingReply key={activeId} modelName={defaultModel?.label ?? "model"} />}
               </div>
             </ScrollArea>
 
-            <Card className="relative rounded-2xl border-slate-300/80 bg-slate-50/95">
+            <Card className="relative rounded-2xl border-border bg-muted/60">
               <CardContent className="p-2 md:p-3">
                 <LlmConfigDialog
                   open={isLlmDialogOpen}
                   onOpenChange={setIsLlmDialogOpen}
                   models={models}
-                  editingModelId={editingModelId}
-                  llmDraft={llmDraft}
-                  llmUseCustomModel={llmUseCustomModel}
-                  providerModels={PROVIDER_MODELS}
-                  setDefaultModel={setDefaultModel}
-                  startEditLlm={startEditLlm}
-                  deleteLlm={deleteLlm}
-                  setLlmDraft={setLlmDraft}
-                  setLlmUseCustomModel={setLlmUseCustomModel}
-                  resetLlmDraft={resetLlmDraft}
-                  updateLlm={updateLlm}
-                  addLlm={addLlm}
+                  onSave={saveLlm}
+                  onDelete={deleteLlm}
+                  onSetDefault={setDefaultModel}
                 />
 
                 <McpServerConfigDialog
@@ -724,6 +778,7 @@ export default function Home() {
                   closeServerFormDialog={closeServerFormDialog}
                   updateServer={updateServer}
                   addServer={addServer}
+                  serverFormError={serverFormError}
                   isDeleteServerDialogOpen={isDeleteServerDialogOpen}
                   handleDeleteServerDialogOpenChange={handleDeleteServerDialogOpenChange}
                   cancelDeleteServer={cancelDeleteServer}
@@ -735,7 +790,7 @@ export default function Home() {
                     value={input}
                     onChange={(event) => setInput(event.target.value)}
                     placeholder="Ask your MCP-enabled assistant..."
-                    className="min-h-[72px] resize-none border-slate-300 bg-white pr-14"
+                    className="min-h-[72px] resize-none border-border bg-card pr-14"
                     onKeyDown={(event) => {
                       if (event.key === "Enter" && !event.shiftKey) {
                         event.preventDefault();
@@ -748,7 +803,7 @@ export default function Home() {
                     size="icon"
                     className="absolute right-3 bottom-3 h-9 w-9 rounded-full"
                     onClick={sendMessage}
-                    disabled={isSending}
+                    disabled={isActivePending}
                     aria-label="Send message"
                   >
                     <SendHorizontal className="h-4 w-4" />

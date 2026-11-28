@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Mono, Space_Grotesk } from "next/font/google";
+import { themeInitScript } from "@/lib/theme";
 import "./globals.css";
 
 const appSans = Space_Grotesk({
@@ -27,7 +28,13 @@ export default function RootLayout({
     <html
       lang="en"
       className={`${appSans.variable} ${appMono.variable} h-full antialiased`}
+      // The theme script below sets the `dark` class before React hydrates.
+      suppressHydrationWarning
     >
+      <head>
+        {/* Applies the saved Light/Dark/System theme before first paint (no flash). */}
+        <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+      </head>
       <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );
