@@ -50,9 +50,14 @@ When you open the app you will see:
 - A **chat list** (left) — your saved chats, grouped by date (Today, Yesterday, Previous 7 days, …). Click one to open it, or click **New chat** to start a fresh one. Hover a chat to delete it. Hide the list with the collapse button; on small screens it opens over the chat and closes when you tap outside it.
 - A **chat pane** (centre) — the messages of the current chat.
 - A **text input** at the bottom — type your message and press **Enter** (Shift+Enter for a new line) or click the send button.
+- A **model dropdown** under the text input — lists **every model available** from each provider you've configured, grouped by provider, with a search box at the top. Your saved models are listed first in each group. You don't need to add a model in Configure LLMs to use it: any model your key can access is listed. Models that can't do text chat (embeddings, speech, realtime, images) are left out.
+  - The model you pick is used for every message you send from then on, in any chat, until you pick another. The choice is remembered in this browser.
+  - A model that isn't one of your saved ones runs with the settings (effort, system prompt, max tokens, …) of that provider's default saved model.
+  - If a provider's list can't be loaded (for example, its API key is missing), a warning appears in its group and only your saved models are shown; opening the dropdown again retries.
+  - If you delete the saved model a pick depends on, the app falls back to the default model.
 - A **toolbar** at the top:
   - **Show chat list** and **New chat** buttons (when the chat list is hidden).
-  - The current chat's title and the default model.
+  - The app name, with the current chat's title on the line below it.
   - **Theme** dropdown — Light, Dark or System (follows your OS setting).
   - **Menu (☰)** — **Configure LLMs** and **Define MCP Servers**.
 
@@ -100,7 +105,7 @@ Click **Add model**. The first model you add automatically becomes the default.
 
 ### Setting the Default Model
 
-Each card in the model list has a **Set Default** button. Click it to use that model for all new messages. The active default has a filled button.
+Each card in the model list has a **Set Default** button. The default is used until you pick a model in the dropdown under the text input, and again if the picked model is deleted. The active default has a filled button.
 
 ### Editing or Deleting a Model
 

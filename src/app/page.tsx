@@ -12,7 +12,9 @@ import {
   User,
 } from "lucide-react";
 
+import { BrandMark } from "@/components/brand-mark";
 import { ChatSidebar } from "@/components/chat-sidebar";
+import { ComposerModelPicker, type PickerGroup, type PickerItem } from "@/components/composer-model-picker";
 import { LlmConfigDialog } from "@/components/llm-config-dialog";
 import { McpServerConfigDialog } from "@/components/mcp-server-config-dialog";
 import { PendingReply } from "@/components/pending-reply";
@@ -41,13 +43,36 @@ import type {
   ChatMessage,
   LlmConfig,
   McpServerConfig,
+  ModelCatalogGroup,
+  ModelChoice,
 } from "@/lib/types";
+import { getProvider } from "@/lib/llm/providers";
 
 type LlmDraft = Omit<LlmConfig, "id" | "isDefault">;
 
 /** Pre-server-config versions stored settings here; read once to migrate them. */
 const MODELS_STORAGE_KEY = "mcp-client.models";
 const SERVERS_STORAGE_KEY = "mcp-client.servers";
+/** The model picked in the composer, remembered in this browser as a JSON ModelChoice. */
+const SELECTED_MODEL_STORAGE_KEY = "mcp-client.selected-model";
+
+function readSelectedChoice(): ModelChoice | null {
+  try {
+    const raw = localStorage.getItem(SELECTED_MODEL_STORAGE_KEY);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as Partial<ModelChoice>;
+      if (typeof parsed.configId === "string" && typeof parsed.model === "string") {
+        return { configId: parsed.configId, model: parsed.model };
+      }
+    } catch {
+      // Earlier builds stored just the config id; its saved model is used.
+    }
+    return { configId: raw, model: "" };
+  } catch {
+    return null;
+  }
+}
 
 function readLegacyConfig(): Partial<AppConfig> | null {
   try {
@@ -138,10 +163,69 @@ export default function Home() {
   const scrollRootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  /** Model picked in the composer's dropdown; null = use the configured default. */
+  const [selectedChoice, setSelectedChoice] = useState<ModelChoice | null>(null);
+  /** Live model lists per provider connection; null until loaded. */
+  const [catalog, setCatalog] = useState<ModelCatalogGroup[] | null>(null);
+  const [isCatalogLoading, setIsCatalogLoading] = useState(false);
   const defaultModel = useMemo(
     () => models.find((model) => model.isDefault) ?? models[0],
     [models]
   );
+
+  /** The config + model ID used for new messages. Falls back to the default if the picked config was deleted. */
+  const activeConfig = models.find((model) => model.id === selectedChoice?.configId) ?? defaultModel;
+  const activeChoice: ModelChoice | null = activeConfig
+    ? {
+        configId: activeConfig.id,
+        model: (selectedChoice?.configId === activeConfig.id && selectedChoice.model) || activeConfig.model,
+      }
+    : null;
+
+  const loadCatalog = async () => {
+    setIsCatalogLoading(true);
+    try {
+      const response = await fetch("/api/llm/models");
+      const json = (await response.json()) as { groups?: ModelCatalogGroup[]; error?: string };
+      if (response.ok && json.groups) setCatalog(json.groups);
+    } catch {
+      // Keep whatever list we have; the saved models are always pickable.
+    } finally {
+      setIsCatalogLoading(false);
+    }
+  };
+
+  const toPickerItem = (choice: ModelChoice): PickerItem => {
+    const config = models.find((m) => m.id === choice.configId);
+    const isSaved = config?.model === choice.model && config.label !== choice.model;
+    return {
+      ...choice,
+      key: `${choice.configId}::${choice.model}`,
+      title: isSaved ? config.label : choice.model,
+      ...(isSaved ? { subtitle: choice.model } : {}),
+    };
+  };
+
+  // Until the live lists arrive (or if loading fails), offer the saved models.
+  const sourceGroups: ModelCatalogGroup[] =
+    catalog ??
+    models.map((m) => ({ key: m.id, label: getProvider(m.provider).label, models: [{ configId: m.id, model: m.model }] }));
+  const pickerGroups: PickerGroup[] = sourceGroups.map((group) => ({
+    value: group.key,
+    label: group.label,
+    ...(group.error ? { error: group.error } : {}),
+    items: group.models.map(toPickerItem),
+  }));
+
+  const selectModel = (choice: ModelChoice) => {
+    const next = { configId: choice.configId, model: choice.model };
+    setSelectedChoice(next);
+    try {
+      localStorage.setItem(SELECTED_MODEL_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Storage unavailable (private mode): the choice still applies for this session.
+    }
+  };
   /** PUTs a config patch; on success adopts the normalized config the server returns. */
   const saveConfig = async (patch: Partial<AppConfig>): Promise<string | null> => {
     const result = await putConfig(patch);
@@ -151,6 +235,8 @@ export default function Home() {
     setModels(result.config.models);
     setServers(result.config.servers);
     setConfigError("");
+    // Saved models changed (added, edited, deleted): reload the live model lists.
+    if (patch.models) void loadCatalog();
     return null;
   };
 
@@ -165,6 +251,8 @@ export default function Home() {
           throw new Error(json.error ?? "Could not load configuration.");
         }
         if (cancelled) return;
+
+        setSelectedChoice(readSelectedChoice());
 
         // One-time migration: configs used to live in this browser's localStorage.
         if (json.isNew) {
@@ -190,7 +278,11 @@ export default function Home() {
           setConfigError(error instanceof Error ? error.message : "Could not load configuration.");
         }
       } finally {
-        if (!cancelled) setIsHydrated(true);
+        if (!cancelled) {
+          setIsHydrated(true);
+          // Live model lists for the composer's picker (the server reads the config itself).
+          void loadCatalog();
+        }
       }
     })();
 
@@ -223,16 +315,18 @@ export default function Home() {
 
   const sendMessage = async () => {
     const trimmed = input.trim();
-    if (!trimmed || !defaultModel || (activeId !== null && pendingIds.has(activeId))) {
+    if (!trimmed || !activeChoice || (activeId !== null && pendingIds.has(activeId))) {
       return;
     }
 
-    const model = defaultModel;
+    // Captured now, so switching models mid-request doesn't affect this message.
+    const choice = activeChoice;
+    const modelName = toPickerItem(choice).title;
     const userMessage: ChatMessage = {
       id: crypto.randomUUID(),
       role: "user",
       content: trimmed,
-      modelName: model.label,
+      modelName,
       createdAt: new Date().toISOString(),
     };
 
@@ -259,7 +353,7 @@ export default function Home() {
         id: crypto.randomUUID(),
         role: "assistant",
         content,
-        modelName: model.label,
+        modelName,
         createdAt: new Date().toISOString(),
         ...(isError ? { isError: true } : {}),
       });
@@ -268,7 +362,7 @@ export default function Home() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ messages: apiMessages, modelId: model.id }),
+        body: JSON.stringify({ messages: apiMessages, modelId: choice.configId, model: choice.model }),
       });
 
       const payload = (await response.json()) as { content?: string; error?: string };
@@ -636,14 +730,16 @@ export default function Home() {
                     </Button>
                   </div>
                 )}
-              <div className="flex min-w-0 items-baseline gap-3">
+              <BrandMark className="h-9 w-9 text-foreground" />
+              <div className="flex min-w-0 flex-col">
                 <CardTitle className="text-lg font-heading tracking-tight text-foreground">
                   Claudette - MCP Chat Client
                 </CardTitle>
-                <CardDescription className="truncate text-xs text-muted-foreground">
-                  {activeConversation ? `${activeConversation.title} · ` : ""}
-                  {defaultModel?.label ?? "no model"}
-                </CardDescription>
+                {activeConversation && (
+                  <CardDescription className="truncate text-xs text-muted-foreground" title={activeConversation.title}>
+                    {activeConversation.title}
+                  </CardDescription>
+                )}
               </div>
               </div>
               <div className="relative flex shrink-0 items-center gap-2" ref={menuRef}>
@@ -740,7 +836,9 @@ export default function Home() {
                     </div>
                   );
                 })}
-                {isActivePending && <PendingReply key={activeId} modelName={defaultModel?.label ?? "model"} />}
+                {isActivePending && (
+                  <PendingReply key={activeId} modelName={activeChoice ? toPickerItem(activeChoice).title : "model"} />
+                )}
               </div>
             </ScrollArea>
 
@@ -809,6 +907,21 @@ export default function Home() {
                     <SendHorizontal className="h-4 w-4" />
                   </Button>
                 </div>
+
+                {activeChoice && (
+                  <div className="mt-2 flex items-center justify-end">
+                    <ComposerModelPicker
+                      groups={pickerGroups}
+                      value={toPickerItem(activeChoice)}
+                      onChange={selectModel}
+                      isLoading={isCatalogLoading}
+                      onOpen={() => {
+                        // Retry lists that failed (e.g. a key added to .env.local since).
+                        if (!isCatalogLoading && (!catalog || catalog.some((g) => g.error))) void loadCatalog();
+                      }}
+                    />
+                  </div>
+                )}
               </CardContent>
             </Card>
           </CardContent>

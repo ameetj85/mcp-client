@@ -30,7 +30,8 @@ src/
 │       ├── chat/route.ts            # POST /api/chat — tool-use loop
 │       ├── config/route.ts          # GET/PUT /api/config — saved models + MCP servers
 │       ├── config/env-status/route.ts  # GET — is each env var set? (never returns values)
-│       └── llm/probe/route.ts       # POST — test connection + list models
+│       ├── llm/probe/route.ts       # POST — test connection + list models
+│       └── llm/models/route.ts      # GET — every model on every configured connection (composer picker)
 ├── components/
 │   ├── chat-sidebar.tsx             # Saved-chat list grouped by date; new/select/delete
 │   ├── pending-reply.tsx            # Placeholder bubble with elapsed time while a request runs
@@ -106,6 +107,7 @@ These stay in `localStorage` and never reach the server config:
 | Key | Contents |
 |---|---|
 | `mcp-client.chats.v1` | `{ version: 1, conversations: Conversation[] }`. Each `Conversation` has `id`, `title` (first message, max 60 chars), `createdAt`, `updatedAt` and `messages`. Sorted by `updatedAt`; synced across tabs via the `storage` event. |
+| `mcp-client.selected-model` | JSON `{ configId, model }` picked in the composer dropdown. `page.tsx` sends it as `modelId` + `model`, or the default config if `configId` no longer exists. A bare config ID from earlier builds is still accepted. |
 | `mcp-client.theme` | `light` or `dark`; absent = `system`. An inline script in `layout.tsx` applies it before hydration to avoid a flash. |
 
 `chat-store.ts` keeps an in-memory cache so `useSyncExternalStore` gets a stable snapshot. If a write fails (usually `QuotaExceededError`), the in-memory copy is kept and the UI shows a warning.
@@ -157,7 +159,16 @@ Each session keeps its **native** message history, so nothing is lost in transla
 
 ## Chat Flow (`POST /api/chat`)
 
-Body: `{ messages, modelId }`. The browser only picks a saved model; the model config and the enabled MCP servers are loaded from the config file.
+Body: `{ messages, modelId, model? }`. `modelId` picks a saved config. The optional `model` (validated against `MODEL_ID_PATTERN`) replaces that config's model ID, so any model on the same connection can be used. The connection (provider, base URL, key env var) and the enabled MCP servers always come from the config file.
+
+### Model catalog (`GET /api/llm/models`)
+
+- Saved configs are grouped by connection (`provider | resolved base URL | apiKeyEnvVar | apiVersion`), so each connection is listed once.
+- Each group calls `adapter.listModels()` in parallel (15 s timeout). Azure has no model list, so only its saved deployments are shown.
+- IDs matching `NON_CHAT_MODEL` (embeddings, speech/realtime, images, moderation, legacy completions) are dropped. Saved model IDs come first, then the live list.
+- Each entry is `{ configId, model }`. `configId` is the saved config with that exact model ID, otherwise the group's default config, otherwise its first; its settings (effort, system prompt, max tokens) apply.
+- A failed list sets `error` on the group and falls back to the saved models.
+- The client fetches the catalog after loading config and after every model save. Opening the picker retries if any group failed.
 
 On the client side, `messages` is the active chat's history with error notices (`isError: true`) filtered out. A new chat is saved when its first message is sent. Each chat with a request in flight is tracked separately (`pendingIds`), and the reply is appended to the chat it came from, even if the user has since switched chats.
 
