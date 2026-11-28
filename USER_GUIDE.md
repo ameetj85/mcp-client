@@ -254,7 +254,7 @@ When you send a message:
 4. If the AI decides to use a tool it responds with a tool call instead of text.
 5. The server executes the tool via the relevant MCP connection, collects the result, and feeds it back to the AI.
 6. This loop repeats up to 6 times until the AI produces a plain text answer.
-7. That final answer is shown in the chat.
+7. While this happens, the placeholder bubble shows each tool call live. When the final answer arrives, it replaces the bubble.
 
 You do not need to do anything special to trigger tool use — just ask naturally ("list the files in the current directory", "search the web for…", etc.) and the AI will use available tools when appropriate.
 
